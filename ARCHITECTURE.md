@@ -11,15 +11,16 @@ The product progressively performs real AP work within business rules, permissio
 | Area | Direction |
 | --- | --- |
 | Backend | Python with FastAPI |
-| Frontend | Next.js with TypeScript |
-| Database | PostgreSQL |
-| Background work | A simple Python-based worker/job system |
-| Document storage | An S3-compatible object-storage abstraction |
-| AI | Provider abstraction, invoked through application services |
+| Database | PostgreSQL with SQLAlchemy and Alembic |
+| Frontend | Next.js with TypeScript, in a subsequent increment after the backend foundation is reviewed and committed |
+| Testing | pytest for backend |
+| Background work | A simple Python-based worker/job system only when a concrete requirement arises |
+| Document storage | A shared storage abstraction: local filesystem adapter for development and S3-compatible or equivalent object storage in production |
+| AI | A future extraction-service interface; provider implementation is not part of the first increment |
 
 Begin as a modular monolith. Do not introduce Redis, Kafka, Celery, Kubernetes, microservices, or comparable infrastructure without a concrete requirement.
 
-The exact production authentication provider, technical stack details, database design, deployment model, UI structure, and approval-rule configuration model remain undecided.
+This is the current implementation baseline, rather than a wholly undecided technical stack. The production hosting and deployment model, production authentication provider, production object-storage provider, first accounting integration, production infrastructure configuration, final scaling/deployment architecture, exact database design, UI structure, and approval-rule configuration model remain intentionally undecided.
 
 ## High-level architecture
 
@@ -64,7 +65,7 @@ The initial model should remain small and explicit. Entity responsibilities and 
 | Role / Permission | Defines what a user may view, approve, modify, or execute; enforced server-side. |
 | Vendor | Supplier identity and relevant metadata for one organization. Referenced by invoices. |
 | Invoice | The AP business record. Belongs to an organization, links to documents, lines, validations, approvals, tasks, exceptions, and audit history. |
-| InvoiceDocument | Original uploaded or received document metadata and object-storage reference. Belongs to an invoice and organization. |
+| InvoiceDocument | Original uploaded or received document metadata and storage reference. Belongs to an invoice and organization. |
 | InvoiceLineItem | Structured line data belonging to an invoice. |
 | PurchaseOrder | Future matching source for invoices; belongs to an organization. |
 | Receipt / GRN | Future goods-receipt matching source; belongs to an organization and may relate to a PO. |
@@ -74,7 +75,7 @@ The initial model should remain small and explicit. Entity responsibilities and 
 | Exception | A detected problem that needs resolution or escalation. Links to the affected invoice and workflow. |
 | AuditEvent | An immutable or otherwise reliable record of an important action, decision, or state change. |
 | IntegrationConnection | Connection and configuration metadata for an authorized external business system. Secrets are stored through a secure secret-management mechanism, not as ordinary application data. |
-| AIExtraction | Structured output of an AI extraction or understanding operation, with provenance and status. Links to the invoice and relevant document. |
+| AIExtraction | Future structured output of an AI extraction or understanding operation, with provenance and status. Links to the invoice and relevant document; it is not required as a persistence model for the first backend foundation. |
 
 This is a conceptual model, not a complete schema. Avoid prematurely adding entities or abstractions without a requirement.
 
@@ -105,9 +106,11 @@ RECEIVED
 
 The frontend cannot set invoice state arbitrarily. Backend business logic controls transitions, records their reason and actor, applies permissions and rules, and creates workflow tasks or exceptions as needed.
 
+The first backend foundation implements only the controlled transitions required for invoice creation, document attachment, deterministic validation, and persistence of the validation outcome. It does not implement extraction, matching, approval, posting, or the complete conceptual lifecycle above.
+
 ## Document, AI, and validation architecture
 
-Large invoice documents are stored through the object-storage abstraction. PostgreSQL stores document metadata, ownership, storage references, processing status, and associations to invoices. Do not store large invoice files directly in PostgreSQL without a specific justified reason.
+Large invoice documents are stored through the storage abstraction. Development uses a local filesystem storage adapter; production will use S3-compatible or equivalent object storage through the same abstraction. PostgreSQL stores document metadata, ownership, storage references, processing status, and associations to invoices. Do not store large invoice files directly in PostgreSQL without a specific justified reason, and do not expose arbitrary filesystem paths through the API.
 
 Invoice understanding follows this flow:
 
@@ -120,9 +123,9 @@ Document
   -> workflow decision
 ```
 
-AI calls are isolated behind application services and an internal provider abstraction, so the application is not permanently coupled to one LLM provider. LLM output must not directly execute arbitrary database or financial operations.
+The first backend foundation creates only an extraction-service interface or boundary. It must not call OpenAI, Gemini, Claude, or another external AI provider; generate fake AI results; or represent manually entered data as AI-generated. Actual AI extraction is a subsequent increment. When it is implemented, AI calls are isolated behind application services and an internal provider abstraction, so the application is not permanently coupled to one LLM provider. LLM output must not directly execute arbitrary database or financial operations.
 
-Each AI extraction should preserve enough provenance to determine:
+When AI extraction is implemented, each extraction should preserve enough provenance to determine:
 
 - provider and model used
 - time of execution
@@ -187,25 +190,44 @@ Do not implement these adapters yet. Tally is an important initial or future can
 
 ## First implementation slice
 
-The first coding increment should establish only:
+The first coding increment is backend only. It must not include the Next.js frontend, actual AI extraction, or an external AI-provider call. It should establish only:
 
-1. Application and project skeleton
+1. Backend application and project skeleton
 2. PostgreSQL connection
 3. Organization and user foundation
-4. Invoice and document domain models
-5. Secure document-upload and storage abstraction
-6. Invoice record creation
-7. AI extraction service boundary
-8. Structured extraction result
-9. Deterministic validation layer
-10. Basic invoice-review UI and API
-11. Audit events for this lifecycle
+4. Invoice and invoice-document domain models
+5. Database migrations
+6. Local filesystem document-storage adapter behind a storage abstraction
+7. Invoice creation, listing, and retrieval API
+8. Document-upload API
+9. Deterministic invoice-validation service
+10. Validation-result persistence
+11. Controlled invoice-status transitions required by this increment
+12. Audit-event persistence and service
+13. Basic future AI extraction-service interface only
+14. Automated backend tests
+15. Backend API documentation and run instructions where necessary
 
-Do not include payment execution, Gmail ingestion, Tally integration, automated approval chasing, autonomous financial actions, complete three-way matching, production billing, or advanced analytics in this slice.
+Do not include a frontend, payment execution, Gmail ingestion, Tally integration, automated approval chasing, approval automation, vendor onboarding, accounts receivable, reconciliation, procurement, fraud or analytics platforms, Redis, Kubernetes, production cloud infrastructure, autonomous financial actions, complete three-way matching, production billing, or advanced analytics in this slice. Do not require MinIO, AWS, or another cloud service for local development.
+
+## Phased implementation order
+
+The backend foundation comes first. After backend verification and commit, the intended order is:
+
+```text
+backend foundation
+  -> backend verification/commit
+  -> frontend implementation
+  -> AI extraction implementation
+  -> workflow/approval implementation
+  -> integrations
+```
+
+Each phase remains subject to scoped review; this order does not make later capabilities part of the first coding increment.
 
 ## Local development
 
-The initial development environment should be straightforward to run on Windows with VS Code. Required local services are limited conceptually to PostgreSQL and an object-storage-compatible development option when document storage is implemented. Configuration will need environment-provided values for the database, object storage, AI provider, and authentication configuration; do not create configuration files or select a production provider until a concrete implementation task requires it.
+The initial development environment should be straightforward to run on Windows with VS Code. The only required local service for the first backend foundation is PostgreSQL. Document storage uses the local filesystem adapter; no MinIO, AWS, or other cloud service is required. Configuration needs environment-provided values for the database and a controlled local document-storage location; it must not expose filesystem paths through the API. AI-provider configuration is not required for this increment, and no production authentication, object-storage, or deployment provider is selected until a concrete implementation task requires it.
 
 ## Non-goals and priorities
 
@@ -227,4 +249,4 @@ Do not sacrifice financial correctness or data safety for AI autonomy.
 
 ## Intentionally undecided assumptions
 
-The exact production authentication provider, first accounting integration, deployment model, technical stack details, schema design, UI structure, and approval-rule configuration model remain intentionally undecided. Resolve them through scoped product and implementation work rather than assuming them here.
+The production authentication provider, production object-storage provider, first accounting integration, production hosting and deployment model, production infrastructure configuration, final scaling/deployment architecture, exact schema design, UI structure, and approval-rule configuration model remain intentionally undecided. Resolve them through scoped product and implementation work rather than assuming them here.

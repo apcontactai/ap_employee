@@ -42,6 +42,8 @@ The product is the employee and its workflow, not merely invoice OCR.
 
 ## Intended V1 workflow
 
+This describes the broader intended V1 workflow, not the first coding increment. The current implementation sequence is defined in `ARCHITECTURE.md`.
+
 ### 1. Invoice intake
 
 - Use a dedicated AP inbox and/or controlled upload.
@@ -138,13 +140,21 @@ The intended business outcome is:
 
 The goal is not 100% autonomous AP. The goal is reliable reduction of routine AP work while maintaining control.
 
+## Current implementation technology baseline
+
+The current development baseline is Python and FastAPI for the backend; PostgreSQL, SQLAlchemy, and Alembic for database work; Next.js and TypeScript for a subsequent frontend increment; and pytest for backend testing. These are the technologies intended for development, not claims that they are already implemented.
+
+Development document storage will use a local filesystem adapter behind a storage abstraction. A production object-storage provider will be selected later.
+
 ## Product decisions still not locked
 
 - exact pricing
 - exact initial customer-acquisition strategy
 - exact accounting integration chosen for the first pilot
-- exact implementation and deployment model
-- exact technical stack
+- production hosting and deployment model
+- production authentication provider
+- production object-storage provider
+- production infrastructure configuration and final scaling/deployment architecture
 - exact database design
 - exact UI structure
 - exact approval-rule configuration model

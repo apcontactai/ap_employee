@@ -1,0 +1,69 @@
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.domain.enums import InvoiceStatus
+
+
+class InvoiceCreate(BaseModel):
+    vendor_id: UUID
+    invoice_number: str | None = Field(default=None, max_length=128)
+    invoice_date: date | None = None
+    currency: str | None = Field(default=None, max_length=3)
+    subtotal: Decimal | None = Field(default=None, max_digits=18, decimal_places=2)
+    tax: Decimal | None = Field(default=None, max_digits=18, decimal_places=2)
+    total: Decimal | None = Field(default=None, max_digits=18, decimal_places=2)
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str | None) -> str | None:
+        return value.strip().upper() if value else value
+
+
+class InvoiceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    organization_id: UUID
+    vendor_id: UUID
+    invoice_number: str | None
+    invoice_date: date | None
+    currency: str | None
+    subtotal: Decimal | None
+    tax: Decimal | None
+    total: Decimal | None
+    status: InvoiceStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class InvoiceDocumentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    organization_id: UUID
+    invoice_id: UUID
+    original_filename: str
+    content_type: str | None
+    size_bytes: int
+    created_at: datetime
+
+
+class ValidationCheckRead(BaseModel):
+    code: str
+    outcome: str
+    message: str
+
+
+class InvoiceValidationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    invoice_id: UUID
+    passed_checks: list[ValidationCheckRead]
+    failed_checks: list[ValidationCheckRead]
+    warnings: list[ValidationCheckRead]
+    performed_at: datetime
+

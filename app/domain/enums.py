@@ -1,0 +1,10 @@
+from enum import Enum
+
+
+class InvoiceStatus(str, Enum):
+    RECEIVED = "RECEIVED"
+    PROCESSING = "PROCESSING"
+    VALIDATION_REQUIRED = "VALIDATION_REQUIRED"
+    VALIDATED = "VALIDATED"
+    EXCEPTION = "EXCEPTION"
+

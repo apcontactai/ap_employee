@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+os.environ["APP_ENVIRONMENT"] = "testing"
+os.environ["DATABASE_URL"] = "sqlite+pysqlite://"
+
+from app.db.base import Base
+from app.db.session import get_db
+from app.domain.models import Organization, User
+from app.main import app
+from app.storage.dependencies import get_document_storage
+from app.storage.local import LocalFilesystemDocumentStorage
+
+
+@dataclass(frozen=True)
+class SeededTenant:
+    organization_one_id: UUID
+    organization_two_id: UUID
+    user_one_id: UUID
+    user_two_id: UUID
+
+    def headers_for_one(self) -> dict[str, str]:
+        return {
+            "X-Organization-ID": str(self.organization_one_id),
+            "X-User-ID": str(self.user_one_id),
+        }
+
+    def headers_for_two(self) -> dict[str, str]:
+        return {
+            "X-Organization-ID": str(self.organization_two_id),
+            "X-User-ID": str(self.user_two_id),
+        }
+
+
+@dataclass
+class ApiTestContext:
+    client: TestClient
+    session_factory: sessionmaker[Session]
+    storage_root: Path
+
+
+@pytest.fixture
+def api_context(tmp_path: Path) -> ApiTestContext:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(dbapi_connection, _) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(engine)
+    testing_session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def override_get_db():
+        session = testing_session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    storage_root = tmp_path / "documents"
+    storage = LocalFilesystemDocumentStorage(storage_root, max_size_bytes=1024 * 1024)
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_document_storage] = lambda: storage
+    with TestClient(app) as client:
+        yield ApiTestContext(
+            client=client,
+            session_factory=testing_session_factory,
+            storage_root=storage_root,
+        )
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+@pytest.fixture
+def seeded_tenant(api_context: ApiTestContext) -> SeededTenant:
+    session = api_context.session_factory()
+    try:
+        organization_one = Organization(name="Organization One")
+        organization_two = Organization(name="Organization Two")
+        session.add_all([organization_one, organization_two])
+        session.flush()
+
+        user_one = User(
+            organization_id=organization_one.id,
+            email="one@example.test",
+            display_name="One",
+        )
+        user_two = User(
+            organization_id=organization_two.id,
+            email="two@example.test",
+            display_name="Two",
+        )
+        session.add_all([user_one, user_two])
+        session.commit()
+        return SeededTenant(
+            organization_one_id=organization_one.id,
+            organization_two_id=organization_two.id,
+            user_one_id=user_one.id,
+            user_two_id=user_two.id,
+        )
+    finally:
+        session.close()
+

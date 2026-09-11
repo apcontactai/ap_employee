@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     document_storage_root: Path = Path("data/documents")
     max_document_size_bytes: int = 20 * 1024 * 1024
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
 
     @field_validator("database_url")
     @classmethod

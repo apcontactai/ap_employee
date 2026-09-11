@@ -44,8 +44,24 @@ class GeminiExtractionService:
     Business validation and workflow decisions happen elsewhere.
     """
 
-    def __init__(self, api_key: str, model_name: str = "gemini-2.5-flash") -> None:
-        self.client = genai.Client(api_key=api_key)
+    def __init__(
+        self,
+        api_key: str,
+        model_name: str = "gemini-3.8-flash",
+    ) -> None:
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(
+                    attempts=5,
+                    initial_delay=2.0,
+                    max_delay=20.0,
+                    exp_base=2.0,
+                    jitter=1.0,
+                    http_status_codes=[408, 429, 500, 502, 503, 504],
+                )
+            ),
+        )
         self.model_name = model_name
 
     async def extract(

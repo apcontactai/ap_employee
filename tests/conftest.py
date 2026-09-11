@@ -14,6 +14,8 @@ from sqlalchemy.pool import StaticPool
 os.environ["APP_ENVIRONMENT"] = "testing"
 os.environ["DATABASE_URL"] = "sqlite+pysqlite://"
 
+from app.ai.dependencies import get_extraction_service
+from app.ai.extraction import FakeExtractionService
 from app.db.base import Base
 from app.db.session import get_db
 from app.domain.models import Organization, User
@@ -74,16 +76,22 @@ def api_context(tmp_path: Path) -> ApiTestContext:
             session.close()
 
     storage_root = tmp_path / "documents"
-    storage = LocalFilesystemDocumentStorage(storage_root, max_size_bytes=1024 * 1024)
+    storage = LocalFilesystemDocumentStorage(
+        storage_root,
+        max_size_bytes=1024 * 1024,
+    )
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_document_storage] = lambda: storage
+    app.dependency_overrides[get_extraction_service] = lambda: FakeExtractionService()
+
     with TestClient(app) as client:
         yield ApiTestContext(
             client=client,
             session_factory=testing_session_factory,
             storage_root=storage_root,
         )
+
     app.dependency_overrides.clear()
     engine.dispose()
 
@@ -109,6 +117,7 @@ def seeded_tenant(api_context: ApiTestContext) -> SeededTenant:
         )
         session.add_all([user_one, user_two])
         session.commit()
+
         return SeededTenant(
             organization_one_id=organization_one.id,
             organization_two_id=organization_two.id,
@@ -117,4 +126,3 @@ def seeded_tenant(api_context: ApiTestContext) -> SeededTenant:
         )
     finally:
         session.close()
-

@@ -12,11 +12,11 @@ The product progressively performs real AP work within business rules, permissio
 | --- | --- |
 | Backend | Python with FastAPI |
 | Database | PostgreSQL with SQLAlchemy and Alembic |
-| Frontend | Next.js with TypeScript, in a subsequent increment after the backend foundation is reviewed and committed |
+| Frontend | Next.js with TypeScript, in a subsequent increment |
 | Testing | pytest for backend |
 | Background work | A simple Python-based worker/job system only when a concrete requirement arises |
 | Document storage | A shared storage abstraction: local filesystem adapter for development and S3-compatible or equivalent object storage in production |
-| AI | A future extraction-service interface; provider implementation is not part of the first increment |
+| AI | Application-level extraction service with provider abstraction; Gemini is the current provider implementation |
 
 Begin as a modular monolith. Do not introduce Redis, Kafka, Celery, Kubernetes, microservices, or comparable infrastructure without a concrete requirement.
 
@@ -68,22 +68,22 @@ The initial model should remain small and explicit. Entity responsibilities and 
 | InvoiceDocument | Original uploaded or received document metadata and storage reference. Belongs to an invoice and organization. |
 | InvoiceLineItem | Structured line data belonging to an invoice. |
 | PurchaseOrder | Future matching source for invoices; belongs to an organization. |
-| Receipt / GRN | Future goods-receipt matching source; belongs to an organization and may relate to a PO. |
+| Receipt / GRN | Future goods-receipt matching source; belongs to a PO. |
 | ApprovalRule | Company-defined, deterministic routing logic for an organization. |
 | ApprovalRequest | A concrete approval instance for an invoice, created from applicable rules. |
 | WorkflowTask | Work assigned to the employee or a human, such as review, follow-up, or resolution. |
 | Exception | A detected problem that needs resolution or escalation. Links to the affected invoice and workflow. |
 | AuditEvent | An immutable or otherwise reliable record of an important action, decision, or state change. |
 | IntegrationConnection | Connection and configuration metadata for an authorized external business system. Secrets are stored through a secure secret-management mechanism, not as ordinary application data. |
-| AIExtraction | Future structured output of an AI extraction or understanding operation, with provenance and status. Links to the invoice and relevant document; it is not required as a persistence model for the first backend foundation. |
+| AIExtraction | Persisted result of an AI extraction/understanding operation. Stores processing status, provider/model provenance, structured output, validation metadata, timestamps, and links to the invoice and source document. |
 
 This is a conceptual model, not a complete schema. Avoid prematurely adding entities or abstractions without a requirement.
 
 ## Multi-tenancy and authorization
 
-Tenant ownership is explicit from the start. Organizations own vendors, invoices, documents, approval rules, workflow tasks, exceptions, audit events, and related business records. Never assume a single global company.
+Tenant ownership is explicit from the start. Organizations own vendors, invoices, documents, extraction records, approval rules, workflow tasks, exceptions, audit events, and related business records. Never assume a single global company.
 
-The exact production isolation strategy may evolve, but the domain model, persistence queries, API authorization, background jobs, storage references, and audit records must consistently respect organization ownership. Users, roles, and permissions must be modeled rather than hard-coding a single user. Authorization checks happen on the server for every protected operation.
+The exact production isolation strategy may evolve, but the domain model, persistence queries, API authorization, background jobs, storage references, AI extraction records, and audit records must consistently respect organization ownership. Users, roles, and permissions must be modeled rather than hard-coding a single user. Authorization checks happen on the server for every protected operation.
 
 ## Invoice lifecycle and workflow control
 
@@ -106,34 +106,51 @@ RECEIVED
 
 The frontend cannot set invoice state arbitrarily. Backend business logic controls transitions, records their reason and actor, applies permissions and rules, and creates workflow tasks or exceptions as needed.
 
-The first backend foundation implements only the controlled transitions required for invoice creation, document attachment, deterministic validation, and persistence of the validation outcome. It does not implement extraction, matching, approval, posting, or the complete conceptual lifecycle above.
+The current backend implementation covers only the controlled operations required for invoice creation, document attachment, extraction, deterministic validation, and persistence of extraction/validation outcomes. It does not implement matching, approval, posting, or the complete conceptual lifecycle above.
 
 ## Document, AI, and validation architecture
 
 Large invoice documents are stored through the storage abstraction. Development uses a local filesystem storage adapter; production will use S3-compatible or equivalent object storage through the same abstraction. PostgreSQL stores document metadata, ownership, storage references, processing status, and associations to invoices. Do not store large invoice files directly in PostgreSQL without a specific justified reason, and do not expose arbitrary filesystem paths through the API.
 
-Invoice understanding follows this flow:
+The implemented invoice-understanding flow is:
 
 ```text
-Document
-  -> extraction / understanding model
+InvoiceDocument
+  -> extraction service
+  -> Gemini provider
   -> structured candidate data
   -> deterministic validation
-  -> confidence and quality evaluation
-  -> workflow decision
+  -> persisted AIExtraction record
+  -> later workflow decision
 ```
 
-The first backend foundation creates only an extraction-service interface or boundary. It must not call OpenAI, Gemini, Claude, or another external AI provider; generate fake AI results; or represent manually entered data as AI-generated. Actual AI extraction is a subsequent increment. When it is implemented, AI calls are isolated behind application services and an internal provider abstraction, so the application is not permanently coupled to one LLM provider. LLM output must not directly execute arbitrary database or financial operations.
+The extraction service isolates the application from the provider. The current implementation uses Gemini through the Google Gen AI SDK, but the service boundary is provider-independent so another model/provider can be introduced without coupling the AP domain directly to it.
 
-When AI extraction is implemented, each extraction should preserve enough provenance to determine:
+The model is treated as an **untrusted data-extraction component**, not as the workflow authority. Its prompt explicitly prohibits invention/guessing and business decisions. Provider output is parsed into an expected structured shape, then deterministic validation checks required fields and financial consistency before the result is persisted as completed.
 
-- provider and model used
-- time of execution
-- operation performed
-- relevant input or document reference
-- structured output
+Current deterministic checks include:
+
+- required vendor name
+- required invoice number
+- required invoice date in ISO form
+- required three-letter currency code
+- required non-negative decimal total
+- optional subtotal and tax as valid decimal values
+- subtotal plus tax equals total when all three are available
+
+Validation failures and warnings are stored with the extraction metadata. They are inputs to later workflow decisions; they do not themselves approve, reject, or post an invoice.
+
+Each extraction preserves provenance including:
+
+- provider
+- model name
+- processing status
+- execution timestamps
+- source invoice/document references
+- structured extracted data
 - validation result
-- whether a human corrected the output
+- provider metadata where available
+- failure information when processing fails
 
 Do not rely solely on an LLM confidence score. Use deterministic validation wherever possible and route low-quality, contradictory, or uncertain results into the workflow for review or exception handling.
 
@@ -151,7 +168,9 @@ Audit logging is a core backend concern, not an optional UI feature. Important e
 
 - invoice received
 - document processed
+- extraction started
 - extraction completed
+- extraction failed
 - invoice data corrected
 - validation failed
 - duplicate detected
@@ -175,7 +194,7 @@ AP Core
       -> OtherAdapter
 ```
 
-Do not implement these adapters yet. Tally is an important initial or future candidate and provides external integration capabilities including XML, JSON, and ODBC. Keep those platform-specific details within the adapter, not throughout the domain layer. Email ingestion follows the same boundary: the eventual dedicated AP inbox is an integration, and Gmail or Google Workspace integration is not part of the initial implementation slice.
+Do not implement these adapters yet. Tally is an important initial or future candidate. Keep platform-specific details within the adapter, not throughout the domain layer. Email ingestion follows the same boundary: the eventual dedicated AP inbox is an integration, and Gmail or Google Workspace integration is not part of the current implementation slice.
 
 ## Security and data safety
 
@@ -188,46 +207,45 @@ Do not implement these adapters yet. Tally is an important initial or future can
 - Use PostgreSQL as the intended production database; do not treat SQLite as the production default.
 - Database changes use migrations, preserve existing data, are reversible where practical, and never silently drop tables or columns. Destructive changes require review and explicit approval.
 
-## First implementation slice
+## Current implementation slice
 
-The first coding increment is backend only. It must not include the Next.js frontend, actual AI extraction, or an external AI-provider call. It should establish only:
+The current backend increments establish:
 
 1. Backend application and project skeleton
 2. PostgreSQL connection
 3. Organization and user foundation
-4. Invoice and invoice-document domain models
+4. Vendor, invoice, and invoice-document domain models
 5. Database migrations
 6. Local filesystem document-storage adapter behind a storage abstraction
 7. Invoice creation, listing, and retrieval API
 8. Document-upload API
-9. Deterministic invoice-validation service
-10. Validation-result persistence
-11. Controlled invoice-status transitions required by this increment
+9. Deterministic invoice/extraction validation
+10. Validation-result persistence as extraction metadata
+11. Controlled invoice-status transitions required by the implemented slice
 12. Audit-event persistence and service
-13. Basic future AI extraction-service interface only
-14. Automated backend tests
-15. Backend API documentation and run instructions where necessary
+13. Gemini-backed AI extraction behind an application service/provider boundary
+14. Persisted AI extraction records with status and provenance
+15. Automated backend tests
+16. Backend API documentation and run instructions where necessary
 
-Do not include a frontend, payment execution, Gmail ingestion, Tally integration, automated approval chasing, approval automation, vendor onboarding, accounts receivable, reconciliation, procurement, fraud or analytics platforms, Redis, Kubernetes, production cloud infrastructure, autonomous financial actions, complete three-way matching, production billing, or advanced analytics in this slice. Do not require MinIO, AWS, or another cloud service for local development.
+The current extraction implementation is intentionally not a complete AP employee. It does not include the frontend, email intake, matching, approval routing, accounting posting, autonomous financial actions, or the full workflow lifecycle.
 
-## Phased implementation order
+## Next implementation order
 
-The backend foundation comes first. After backend verification and commit, the intended order is:
+After backend verification and commit, the intended order is:
 
 ```text
-backend foundation
-  -> backend verification/commit
+backend foundation + extraction
   -> frontend implementation
-  -> AI extraction implementation
   -> workflow/approval implementation
   -> integrations
 ```
 
-Each phase remains subject to scoped review; this order does not make later capabilities part of the first coding increment.
+Each phase remains subject to scoped review; this order does not make later capabilities part of the current implementation.
 
 ## Local development
 
-The initial development environment should be straightforward to run on Windows with VS Code. The only required local service for the first backend foundation is PostgreSQL. Document storage uses the local filesystem adapter; no MinIO, AWS, or other cloud service is required. Configuration needs environment-provided values for the database and a controlled local document-storage location; it must not expose filesystem paths through the API. AI-provider configuration is not required for this increment, and no production authentication, object-storage, or deployment provider is selected until a concrete implementation task requires it.
+The development environment should be straightforward to run on Windows with VS Code. PostgreSQL is required for the application database. Document storage uses the local filesystem adapter; no MinIO, AWS, or other cloud service is required. Configuration uses environment-provided values for the database and controlled local document-storage location; filesystem paths are never exposed through the API. Gemini configuration is required only when exercising the real extraction provider; automated tests inject a fake extraction service and do not require external AI credentials.
 
 ## Non-goals and priorities
 

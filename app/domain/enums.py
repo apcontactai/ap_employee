@@ -8,3 +8,9 @@ class InvoiceStatus(str, Enum):
     VALIDATED = "VALIDATED"
     EXCEPTION = "EXCEPTION"
 
+
+class ExtractionStatus(str, Enum):
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"

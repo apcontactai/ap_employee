@@ -27,3 +27,6 @@ class DocumentStorage(Protocol):
     def delete(self, storage_reference: str) -> None:
         """Remove only a document written by a failed attachment operation."""
 
+    def open_document(self, storage_reference: str) -> BinaryIO:
+        """Retrieve the document content only through the storage abstraction."""
+

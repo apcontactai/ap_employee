@@ -49,6 +49,12 @@ class LocalFilesystemDocumentStorage:
     def delete(self, storage_reference: str) -> None:
         self._path_for_reference(storage_reference).unlink(missing_ok=True)
 
+    def open_document(self, storage_reference: str) -> BinaryIO:
+        path = self._path_for_reference(storage_reference)
+        if not path.exists():
+            raise FileNotFoundError(f"Document not found at {storage_reference}")
+        return path.open("rb")
+
     def _path_for_reference(self, storage_reference: str) -> Path:
         target = (self.root / storage_reference).resolve()
         try:

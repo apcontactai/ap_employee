@@ -4,15 +4,19 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.ai.dependencies import get_extraction_service
+from app.ai.extraction import InvoiceExtractionService
 from app.api.deps import TenantContext, get_tenant_context
 from app.db.session import get_db
 from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceDocumentRead,
+    InvoiceExtractionRead,
     InvoiceRead,
     InvoiceValidationRead,
 )
 from app.services.errors import InvalidInvoiceStatusTransition, ResourceNotFoundError
+from app.services.extraction import extract_invoice_document
 from app.services.invoice import (
     attach_document,
     create_invoice,
@@ -115,6 +119,39 @@ def get_invoice_document_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
 
 
+@router.post(
+    "/{invoice_id}/documents/{document_id}/extract",
+    response_model=InvoiceExtractionRead,
+)
+async def extract_invoice_document_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    document_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    extraction_service: Annotated[
+        InvoiceExtractionService,
+        Depends(get_extraction_service),
+    ],
+    db: Session = Depends(get_db),
+    storage: LocalFilesystemDocumentStorage = Depends(get_document_storage),
+) -> InvoiceExtractionRead:
+    try:
+        return await extract_invoice_document(
+            db,
+            storage=storage,
+            extraction_service=extraction_service,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+            document_id=document_id,
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
 @router.post("/{invoice_id}/validate", response_model=InvoiceValidationRead)
 def validate_invoice_endpoint(
     organization_id: UUID,
@@ -147,4 +184,3 @@ def get_invoice_endpoint(
         return get_invoice(db, organization_id=organization_id, invoice_id=invoice_id)
     except ResourceNotFoundError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
-

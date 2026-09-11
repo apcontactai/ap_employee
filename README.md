@@ -33,6 +33,32 @@ Permissions, auditability, reliability, and clear escalation paths are core prod
 
 ## Current State
 
-This repository marks the beginning of development. The capabilities described above are product goals and planned scope, not claims of completed functionality.
+The backend foundation and the first AI-assisted invoice-understanding workflow are implemented.
+
+Current capabilities include:
+
+- FastAPI backend with PostgreSQL, SQLAlchemy, and Alembic
+- Organization/user tenant foundation
+- Vendor and invoice APIs
+- Invoice document upload and local document storage abstraction
+- Gemini-backed invoice extraction behind an application service boundary
+- Persisted extraction records with provider/model provenance and processing status
+- Deterministic validation of extracted invoice fields
+- Persisted validation results and extraction audit events
+- Automated backend tests, including provider-failure, tenant-isolation, and validation cases
+
+The current extraction workflow is intentionally limited to **understanding and validating invoice data**. It does not make approval decisions, create vendors, post accounting entries, send financial instructions, or execute payments.
+
+The following remain future work:
+
+- Frontend
+- Email intake
+- Duplicate detection
+- Purchase-order and receipt matching
+- Complete workflow/state machine
+- Approval routing and human review UI
+- Accounting integrations
+- Automated follow-up/communication
+- Production authentication, deployment, and object storage
 
 We are building toward a real, sellable product that can expand from accounts payable to additional AI employees and business functions.

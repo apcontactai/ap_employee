@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.domain.enums import InvoiceStatus
+from app.domain.enums import ExtractionStatus, InvoiceStatus
 
 
 class InvoiceCreate(BaseModel):
@@ -67,3 +67,21 @@ class InvoiceValidationRead(BaseModel):
     warnings: list[ValidationCheckRead]
     performed_at: datetime
 
+
+class InvoiceExtractionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    organization_id: UUID
+    invoice_id: UUID
+    document_id: UUID
+    status: ExtractionStatus
+    provider: str | None
+    model_name: str | None
+    extracted_data: dict[str, object] | None
+    error_message: str | None
+    metadata_json: dict[str, object] | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime

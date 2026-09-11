@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
 from app.db.base import Base
-from app.domain.enums import InvoiceStatus
+from app.domain.enums import ExtractionStatus, InvoiceStatus
 
 
 class TimestampMixin:
@@ -32,6 +32,7 @@ class Organization(TimestampMixin, Base):
     invoices: Mapped[list[Invoice]] = relationship(back_populates="organization")
     documents: Mapped[list[InvoiceDocument]] = relationship(back_populates="organization")
     validations: Mapped[list[InvoiceValidation]] = relationship(back_populates="organization")
+    extractions: Mapped[list[InvoiceExtraction]] = relationship(back_populates="organization")
     audit_events: Mapped[list[AuditEvent]] = relationship(back_populates="organization")
 
 
@@ -90,6 +91,7 @@ class Invoice(TimestampMixin, Base):
     vendor: Mapped[Vendor] = relationship(back_populates="invoices")
     documents: Mapped[list[InvoiceDocument]] = relationship(back_populates="invoice")
     validations: Mapped[list[InvoiceValidation]] = relationship(back_populates="invoice")
+    extractions: Mapped[list[InvoiceExtraction]] = relationship(back_populates="invoice")
 
     __table_args__ = (
         Index("ix_invoices_organization_vendor_number", "organization_id", "vendor_id", "invoice_number"),
@@ -113,6 +115,7 @@ class InvoiceDocument(TimestampMixin, Base):
 
     organization: Mapped[Organization] = relationship(back_populates="documents")
     invoice: Mapped[Invoice] = relationship(back_populates="documents")
+    extractions: Mapped[list[InvoiceExtraction]] = relationship(back_populates="document")
 
     __table_args__ = (Index("ix_invoice_documents_org_invoice", "organization_id", "invoice_id"),)
 
@@ -157,3 +160,34 @@ class AuditEvent(Base):
     organization: Mapped[Organization] = relationship(back_populates="audit_events")
 
     __table_args__ = (Index("ix_audit_events_organization_entity", "organization_id", "entity_type", "entity_id"),)
+
+
+class InvoiceExtraction(TimestampMixin, Base):
+    __tablename__ = "invoice_extractions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    invoice_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    document_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("invoice_documents.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    status: Mapped[ExtractionStatus] = mapped_column(
+        Enum(ExtractionStatus, name="extraction_status"),
+        nullable=False,
+        default=ExtractionStatus.PENDING,
+    )
+    provider: Mapped[str | None] = mapped_column(String(100))
+    model_name: Mapped[str | None] = mapped_column(String(100))
+    extracted_data: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(String(1024))
+    metadata_json: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    organization: Mapped[Organization] = relationship(back_populates="extractions")
+    invoice: Mapped[Invoice] = relationship(back_populates="extractions")
+    document: Mapped[InvoiceDocument] = relationship(back_populates="extractions")

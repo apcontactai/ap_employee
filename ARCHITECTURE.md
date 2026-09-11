@@ -2,254 +2,600 @@
 
 ## Purpose
 
-This document defines the initial technical direction for the AI Accounts Payable Employee. It is an implementation baseline, not permission to build every component described here. Future work must remain incremental, scoped, and consistent with the product and safety decisions in the project documentation.
+This document defines the technical direction for the AI Accounts Payable Employee.
 
-The product progressively performs real AP work within business rules, permissions, human-approval boundaries, and an auditable workflow. It is not an invoice OCR product, chatbot, payment application, accounting-system replacement, or generic agent platform.
+The product progressively performs real AP work within business rules, permissions, human-approval boundaries, and an auditable workflow.
 
-## Initial technology direction
+It is not an invoice OCR product, chatbot, payment application, accounting-system replacement, or generic agent platform.
 
-| Area | Direction |
-| --- | --- |
-| Backend | Python with FastAPI |
-| Database | PostgreSQL with SQLAlchemy and Alembic |
-| Frontend | Next.js with TypeScript, in a subsequent increment |
-| Testing | pytest for backend |
-| Background work | A simple Python-based worker/job system only when a concrete requirement arises |
-| Document storage | A shared storage abstraction: local filesystem adapter for development and S3-compatible or equivalent object storage in production |
-| AI | Application-level extraction service with provider abstraction; Gemini is the current provider implementation |
+Future work must remain incremental and consistent with the product and safety decisions documented in this repository.
 
-Begin as a modular monolith. Do not introduce Redis, Kafka, Celery, Kubernetes, microservices, or comparable infrastructure without a concrete requirement.
+## Technology Direction
 
-This is the current implementation baseline, rather than a wholly undecided technical stack. The production hosting and deployment model, production authentication provider, production object-storage provider, first accounting integration, production infrastructure configuration, final scaling/deployment architecture, exact database design, UI structure, and approval-rule configuration model remain intentionally undecided.
+| Area             | Direction                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Backend          | Python with FastAPI                                                                                                 |
+| Database         | PostgreSQL with SQLAlchemy and Alembic                                                                              |
+| Frontend         | Next.js with TypeScript and Tailwind CSS                                                                            |
+| Testing          | pytest for backend                                                                                                  |
+| Background work  | Simple Python-based worker/job system only when a concrete requirement arises                                       |
+| Document storage | Storage abstraction with local filesystem adapter for development and S3-compatible/equivalent object storage later |
+| AI               | Application-level extraction service with provider abstraction; Gemini is the current provider                      |
 
-## High-level architecture
+The project begins as a modular monolith.
+
+Do not introduce Redis, Kafka, Celery, Kubernetes, microservices, or comparable infrastructure without a concrete requirement.
+
+Production hosting, deployment, authentication, object storage, accounting integrations, scaling architecture, and final infrastructure remain intentionally undecided.
+
+## High-Level Architecture
 
 ```text
 External inputs
-    -> intake layer
-    -> document storage
-    -> invoice record
-    -> AI extraction / understanding
-    -> deterministic validation
-    -> AP workflow / state machine
-    -> approval and exception handling
-    -> accounting integration
-    -> audit trail
+    ↓
+Intake layer
+    ↓
+Document storage
+    ↓
+Invoice record
+    ↓
+AI extraction / understanding
+    ↓
+Deterministic validation
+    ↓
+AP workflow / state machine
+    ↓
+Human review / approval / exception handling
+    ↓
+Future accounting integrations
+    ↓
+Audit trail
 ```
 
-The frontend communicates with the backend only through explicit APIs. The backend owns business rules, workflow state, permissions, validation, AI orchestration, integrations, and audit events. The frontend must not contain authoritative financial or business rules.
+The frontend communicates with the backend only through explicit APIs.
 
-Conceptual backend boundaries are:
+The backend owns:
 
-- `api`: HTTP request handling and response contracts
-- `domain`: AP entities and business concepts
-- `services`: application use cases and orchestration
-- `repositories`: PostgreSQL persistence boundary
-- `integrations`: external-system adapters
-- `ai`: provider abstraction and extraction services
-- `workflow`: state transitions, tasks, approvals, and exceptions
-- `rules`: deterministic company policy evaluation
-- `audit`: audit-event recording and retrieval
-- `storage`: document storage abstraction
+* Business rules
+* Workflow state
+* Permissions
+* Validation
+* AI orchestration
+* Integrations
+* Audit events
+* Authoritative financial/business behavior
 
-These are conceptual boundaries, not a required folder structure. Prefer a simpler structure when implementation inspection supports it.
+The frontend must not contain authoritative financial or business rules.
 
-## Core domain model
+## Conceptual Backend Boundaries
 
-The initial model should remain small and explicit. Entity responsibilities and key relationships are:
+The main conceptual boundaries are:
 
-| Entity | Responsibility and relationships |
-| --- | --- |
-| Organization | Tenant or company identity. Owns all business records and configuration. |
-| User | A person operating within an organization. Has roles and permissions. |
-| Role / Permission | Defines what a user may view, approve, modify, or execute; enforced server-side. |
-| Vendor | Supplier identity and relevant metadata for one organization. Referenced by invoices. |
-| Invoice | The AP business record. Belongs to an organization, links to documents, lines, validations, approvals, tasks, exceptions, and audit history. |
-| InvoiceDocument | Original uploaded or received document metadata and storage reference. Belongs to an invoice and organization. |
-| InvoiceLineItem | Structured line data belonging to an invoice. |
-| PurchaseOrder | Future matching source for invoices; belongs to an organization. |
-| Receipt / GRN | Future goods-receipt matching source; belongs to a PO. |
-| ApprovalRule | Company-defined, deterministic routing logic for an organization. |
-| ApprovalRequest | A concrete approval instance for an invoice, created from applicable rules. |
-| WorkflowTask | Work assigned to the employee or a human, such as review, follow-up, or resolution. |
-| Exception | A detected problem that needs resolution or escalation. Links to the affected invoice and workflow. |
-| AuditEvent | An immutable or otherwise reliable record of an important action, decision, or state change. |
-| IntegrationConnection | Connection and configuration metadata for an authorized external business system. Secrets are stored through a secure secret-management mechanism, not as ordinary application data. |
-| AIExtraction | Persisted result of an AI extraction/understanding operation. Stores processing status, provider/model provenance, structured output, validation metadata, timestamps, and links to the invoice and source document. |
+* `api` — HTTP request handling and response contracts
+* `domain` — AP entities and business concepts
+* `services` — application use cases and orchestration
+* `repositories` — persistence boundaries where needed
+* `integrations` — external-system adapters
+* `ai` — provider abstraction and extraction services
+* `workflow` — state transitions, approvals, tasks, and exceptions
+* `rules` — deterministic company policy evaluation
+* `audit` — audit-event recording and retrieval
+* `storage` — document storage abstraction
 
-This is a conceptual model, not a complete schema. Avoid prematurely adding entities or abstractions without a requirement.
+These are conceptual boundaries rather than a requirement to create a large number of folders or abstractions.
 
-## Multi-tenancy and authorization
+Prefer a simpler structure when it is sufficient.
 
-Tenant ownership is explicit from the start. Organizations own vendors, invoices, documents, extraction records, approval rules, workflow tasks, exceptions, audit events, and related business records. Never assume a single global company.
+## Core Domain Model
 
-The exact production isolation strategy may evolve, but the domain model, persistence queries, API authorization, background jobs, storage references, AI extraction records, and audit records must consistently respect organization ownership. Users, roles, and permissions must be modeled rather than hard-coding a single user. Authorization checks happen on the server for every protected operation.
+The conceptual model includes:
 
-## Invoice lifecycle and workflow control
+| Entity                | Responsibility                                            |
+| --------------------- | --------------------------------------------------------- |
+| Organization          | Tenant/company identity and owner of business records     |
+| User                  | Human operating within an organization                    |
+| Role / Permission     | Server-enforced authorization                             |
+| Vendor                | Supplier identity and metadata                            |
+| Invoice               | AP business record and workflow subject                   |
+| InvoiceDocument       | Uploaded/received document metadata and storage reference |
+| InvoiceLineItem       | Structured invoice line information                       |
+| PurchaseOrder         | Future PO matching source                                 |
+| Receipt / GRN         | Future receipt matching source                            |
+| ApprovalRule          | Company-defined approval routing logic                    |
+| ApprovalRequest       | Concrete approval instance                                |
+| WorkflowTask          | Work assigned to the AI employee or human                 |
+| Exception             | Problem requiring resolution or escalation                |
+| AuditEvent            | Important action, decision, or state-change history       |
+| IntegrationConnection | Authorized external-system connection metadata            |
+| AIExtraction          | Persisted AI extraction result and provenance             |
 
-The initial conceptual lifecycle is:
+The current implementation deliberately uses a smaller subset of this conceptual model.
+
+Do not prematurely add entities or abstractions without a concrete requirement.
+
+## Multi-Tenancy and Authorization
+
+Tenant ownership is explicit.
+
+Organizations own business records including vendors, invoices, documents, extraction records, validation results, workflow-related records, and audit events.
+
+The exact production isolation strategy may evolve, but organization ownership must consistently be respected by:
+
+* Database queries
+* API operations
+* Background jobs
+* Storage references
+* AI extraction records
+* Audit records
+* Future integrations
+
+Authorization is enforced on the server.
+
+Users, roles, and permissions must not be reduced to a hard-coded single-user assumption.
+
+## V1 Invoice Lifecycle
+
+The implemented V1 lifecycle is:
 
 ```text
 RECEIVED
-  -> PROCESSING
-  -> EXTRACTED
-  -> VALIDATION_REQUIRED
-  -> VALIDATED
-  -> MATCHING_REQUIRED
-  -> APPROVAL_REQUIRED
-  -> APPROVED
-  -> READY_FOR_POSTING
-  -> POSTED
+    ↓
+PROCESSING
+    ├──→ NEEDS_REVIEW
+    ├──→ READY_FOR_APPROVAL
+    ├──→ EXCEPTION
+    └──→ VALIDATION_REQUIRED   [legacy]
+                                  ↓
+                              VALIDATED [legacy]
+                                  ↓
+                         READY_FOR_APPROVAL
+
+NEEDS_REVIEW
+    ├──→ PROCESSING
+    ├──→ READY_FOR_APPROVAL
+    └──→ EXCEPTION
+
+EXCEPTION
+    ├──→ PROCESSING
+    └──→ NEEDS_REVIEW
+
+READY_FOR_APPROVAL
+    ├──→ APPROVED
+    └──→ EXCEPTION
+
+APPROVED
+    ↓
+COMPLETED
 ```
 
-`EXCEPTION` and `REJECTED` are controlled outcomes that may be reached from relevant processing, validation, matching, approval, or posting stages. Resolution of an exception returns an invoice only to a valid prior or next workflow state. The final state machine, transition conditions, and allowable retries must be designed carefully during implementation.
+`COMPLETED` is terminal for the current V1 workflow.
 
-The frontend cannot set invoice state arbitrarily. Backend business logic controls transitions, records their reason and actor, applies permissions and rules, and creates workflow tasks or exceptions as needed.
+The meaning of each current state is:
 
-The current backend implementation covers only the controlled operations required for invoice creation, document attachment, extraction, deterministic validation, and persistence of extraction/validation outcomes. It does not implement matching, approval, posting, or the complete conceptual lifecycle above.
+* `RECEIVED` — invoice exists in the system.
+* `PROCESSING` — the AI employee is working on it.
+* `NEEDS_REVIEW` — the invoice is understood but a business/data issue requires human attention.
+* `READY_FOR_APPROVAL` — automated checks passed and explicit human approval is required.
+* `APPROVED` — an authorized human approved the invoice.
+* `COMPLETED` — V1 AP processing is complete.
+* `EXCEPTION` — an operational/processing issue prevents safe continuation.
+* `VALIDATION_REQUIRED` / `VALIDATED` — legacy compatibility states retained for the original validation workflow.
 
-## Document, AI, and validation architecture
+`NEEDS_REVIEW` and `EXCEPTION` are deliberately different.
 
-Large invoice documents are stored through the storage abstraction. Development uses a local filesystem storage adapter; production will use S3-compatible or equivalent object storage through the same abstraction. PostgreSQL stores document metadata, ownership, storage references, processing status, and associations to invoices. Do not store large invoice files directly in PostgreSQL without a specific justified reason, and do not expose arbitrary filesystem paths through the API.
+`NEEDS_REVIEW` means the invoice is sufficiently understood but requires human attention because of a business/data issue.
+
+`EXCEPTION` means an operational or processing problem prevents safe continuation.
+
+The backend controls all state transitions. The frontend cannot arbitrarily assign invoice statuses.
+
+## Workflow Service
+
+The current implementation contains a centralized workflow service.
+
+The workflow service supports:
+
+* Processing
+* Moving an invoice to human review
+* Preparing an invoice for approval
+* Human approval
+* Completion
+* Exception creation
+* Exception restart
+
+The transition map is centralized in the invoice-status service.
+
+Workflow actions record audit events.
+
+Invalid transitions are rejected by the backend and exposed by the API as conflict responses rather than silently changing state.
+
+## Readiness for Approval
+
+An invoice cannot simply be marked ready because an API caller requests it.
+
+The readiness operation:
+
+1. Verifies the invoice and tenant.
+2. Checks that the current invoice state allows the operation.
+3. Checks the latest extraction safety state when extraction exists.
+4. Runs deterministic invoice validation.
+5. Persists the validation result.
+6. Records the validation audit event.
+7. Moves the invoice to:
+
+   * `READY_FOR_APPROVAL` when checks pass
+   * `NEEDS_REVIEW` when validation fails
+
+Legacy `VALIDATED` records remain supported.
+
+This prevents AI extraction output from becoming an approval decision by itself.
+
+## Approval and Completion
+
+Approval is explicitly human-controlled.
+
+An invoice may only move from:
+
+```text
+READY_FOR_APPROVAL → APPROVED
+```
+
+through the approval workflow.
+
+Completion may only occur from:
+
+```text
+APPROVED → COMPLETED
+```
+
+Completion represents completion of V1 AP processing.
+
+It does **not** mean:
+
+* Payment was released
+* Payment was made
+* Accounting was posted
+* Tally was updated
+* Zoho Books was updated
+
+Those capabilities belong to later integrations.
+
+## Exception Handling
+
+Operational failures may move an invoice into `EXCEPTION`.
+
+Examples include:
+
+* Extraction failure
+* Processing failure
+* Other operational problems preventing safe continuation
+
+Exceptions can be restarted into processing or moved to review where the controlled transition allows it.
+
+Exception operations record the reason and audit history.
+
+## Document, AI, and Validation Architecture
+
+Documents are stored through the storage abstraction.
+
+Development uses local filesystem storage.
+
+Production storage will use an object-storage provider selected later.
+
+PostgreSQL stores document metadata and relationships rather than large binary invoice files.
 
 The implemented invoice-understanding flow is:
 
 ```text
 InvoiceDocument
-  -> extraction service
-  -> Gemini provider
-  -> structured candidate data
-  -> deterministic validation
-  -> persisted AIExtraction record
-  -> later workflow decision
+    ↓
+Extraction Service
+    ↓
+Gemini Provider
+    ↓
+Structured Candidate Data
+    ↓
+Extraction Validation
+    ↓
+Persisted AIExtraction
+    ↓
+Invoice / Business Validation
+    ↓
+Workflow Decision
 ```
 
-The extraction service isolates the application from the provider. The current implementation uses Gemini through the Google Gen AI SDK, but the service boundary is provider-independent so another model/provider can be introduced without coupling the AP domain directly to it.
+The current provider is Gemini through the Google Gen AI SDK.
 
-The model is treated as an **untrusted data-extraction component**, not as the workflow authority. Its prompt explicitly prohibits invention/guessing and business decisions. Provider output is parsed into an expected structured shape, then deterministic validation checks required fields and financial consistency before the result is persisted as completed.
+The application communicates with the provider through an application service boundary so the AP domain is not directly coupled to a single provider.
 
-Current deterministic checks include:
+## AI Trust Boundary
 
-- required vendor name
-- required invoice number
-- required invoice date in ISO form
-- required three-letter currency code
-- required non-negative decimal total
-- optional subtotal and tax as valid decimal values
-- subtotal plus tax equals total when all three are available
+The LLM is treated as an **untrusted extraction component**.
 
-Validation failures and warnings are stored with the extraction metadata. They are inputs to later workflow decisions; they do not themselves approve, reject, or post an invoice.
+It is not the authority for:
 
-Each extraction preserves provenance including:
+* Approval
+* Payment
+* Accounting decisions
+* Vendor creation
+* Business policy
+* Financial correctness
 
-- provider
-- model name
-- processing status
-- execution timestamps
-- source invoice/document references
-- structured extracted data
-- validation result
-- provider metadata where available
-- failure information when processing fails
+The extraction prompt explicitly prevents guessing and business decisions.
 
-Do not rely solely on an LLM confidence score. Use deterministic validation wherever possible and route low-quality, contradictory, or uncertain results into the workflow for review or exception handling.
+AI output is parsed into the expected structured format and checked deterministically.
 
-## Rules engine
+The current extraction validation checks:
 
-Company-specific AP rules are separate from AI prompts. Examples include approval thresholds, required POs, department routing, vendor restrictions, escalation timing, duplicate rules, and exception policies.
+* Required vendor name
+* Required invoice number
+* Required invoice date
+* ISO date format
+* Three-letter currency code
+* Required non-negative decimal total
+* Optional subtotal and tax as valid decimal values
+* Subtotal + tax = total when all required components are available
+* Missing amount-component warnings where appropriate
 
-Rules should be explicit, testable, versionable where appropriate, and deterministic when possible. Important financial policy must not exist only in natural-language prompts.
+Extraction validation and invoice/business validation are separate concepts and must remain separate.
 
-## Human-in-the-loop and auditability
+### Extraction Validation
 
-Authorized humans may correct extracted invoice data, resolve exceptions, approve or reject invoices, override specific decisions, and review unusual transactions. Consequential actions require appropriate authorization. The system records the person who performed or approved an important action.
+Extraction validation determines whether the AI-produced candidate is structurally trustworthy.
 
-Audit logging is a core backend concern, not an optional UI feature. Important events include:
+### Invoice Validation
 
-- invoice received
-- document processed
-- extraction started
-- extraction completed
-- extraction failed
-- invoice data corrected
-- validation failed
-- duplicate detected
-- approval requested
-- reminder sent
-- approval granted or rejected
-- exception created or resolved
-- accounting export or posting performed
+Invoice validation evaluates the invoice as a business record and includes checks such as:
 
-Audit events must contain sufficient context for operational review while avoiding secrets and unnecessary sensitive data exposure.
+* Organization/vendor consistency
+* Invoice number/date/currency
+* Monetary validity
+* Amount consistency
+* Duplicate invoice detection
 
-## Integration architecture
+Do not collapse these into one generic validator.
 
-The AP domain must not depend directly on a specific accounting platform. Use an adapter boundary:
+## Extraction Failure Handling
+
+The extraction service:
+
+1. Verifies the invoice and document.
+2. Starts processing when the invoice is in a compatible state.
+3. Calls the configured extraction provider.
+4. Persists the extraction result and provenance.
+5. Applies extraction validation.
+6. Moves invalid extraction results to `NEEDS_REVIEW`.
+7. Persists failed extraction attempts.
+8. Moves operational extraction failures to `EXCEPTION`.
+
+The extraction service does not automatically copy Gemini's output into the trusted invoice accounting fields.
+
+This is intentional.
+
+## AI Extraction Provenance
+
+Each persisted extraction records, where available:
+
+* Provider
+* Model name
+* Processing status
+* Execution timestamps
+* Invoice reference
+* Source document reference
+* Structured extracted data
+* Validation metadata
+* Provider metadata
+* Failure information
+
+The application currently uses retries for transient provider failures.
+
+Do not rely solely on an LLM confidence score.
+
+Use deterministic checks wherever possible and route uncertain or contradictory results into the controlled workflow.
+
+## Rules Engine
+
+Company-specific AP rules are separate from AI prompts.
+
+Examples include:
+
+* Approval thresholds
+* Required PO policies
+* Department routing
+* Vendor restrictions
+* Duplicate rules
+* Escalation timing
+* Exception policies
+
+Rules should be explicit, testable, and deterministic wherever possible.
+
+Important financial policy must not exist only inside a natural-language prompt.
+
+## Human-in-the-Loop
+
+Authorized humans may eventually:
+
+* Correct extracted invoice data
+* Resolve exceptions
+* Approve or reject invoices
+* Review unusual transactions
+* Override controlled decisions where permitted
+
+Consequential financial actions require appropriate authorization.
+
+V1 does not autonomously release payments or perform accounting postings.
+
+## Auditability
+
+Audit logging is a core backend concern.
+
+Important events include:
+
+* Invoice received
+* Document processed
+* Extraction started
+* Extraction completed
+* Extraction failed
+* Validation executed
+* Validation failed
+* Duplicate detected
+* Workflow transition
+* Approval
+* Completion
+* Exception
+* Exception restart
+* Future human corrections
+* Future approval requests
+* Future accounting exports/posting
+
+Audit events use the existing `occurred_at` field for event time.
+
+Audit records must provide enough context for operational review without exposing secrets or unnecessary sensitive information.
+
+## Integration Architecture
+
+The AP domain must not depend directly on a specific accounting platform.
+
+The future integration boundary is:
 
 ```text
 AP Core
-  -> AccountingIntegration interface
-      -> TallyAdapter
-      -> ZohoBooksAdapter
-      -> OtherAdapter
+    ↓
+AccountingIntegration
+    ├── TallyAdapter
+    ├── ZohoBooksAdapter
+    └── OtherAdapter
 ```
 
-Do not implement these adapters yet. Tally is an important initial or future candidate. Keep platform-specific details within the adapter, not throughout the domain layer. Email ingestion follows the same boundary: the eventual dedicated AP inbox is an integration, and Gmail or Google Workspace integration is not part of the current implementation slice.
+Do not implement these adapters as part of the current V1 slice.
 
-## Security and data safety
+Tally is an important future integration candidate, but the AP core must not contain Tally-specific assumptions.
 
-- Never store secrets in source code, documentation, logs, Git commits, or example configuration.
-- API keys, tokens, and passwords use environment variables or suitable secret-management mechanisms.
-- Use least-privilege integration credentials and explicit permissions for external actions.
-- Enforce tenant isolation and server-side authorization.
-- Handle sensitive financial data carefully and avoid exposing secrets in logs or errors.
-- Do not use production credentials in tests.
-- Use PostgreSQL as the intended production database; do not treat SQLite as the production default.
-- Database changes use migrations, preserve existing data, are reversible where practical, and never silently drop tables or columns. Destructive changes require review and explicit approval.
-
-## Current implementation slice
-
-The current backend increments establish:
-
-1. Backend application and project skeleton
-2. PostgreSQL connection
-3. Organization and user foundation
-4. Vendor, invoice, and invoice-document domain models
-5. Database migrations
-6. Local filesystem document-storage adapter behind a storage abstraction
-7. Invoice creation, listing, and retrieval API
-8. Document-upload API
-9. Deterministic invoice/extraction validation
-10. Validation-result persistence as extraction metadata
-11. Controlled invoice-status transitions required by the implemented slice
-12. Audit-event persistence and service
-13. Gemini-backed AI extraction behind an application service/provider boundary
-14. Persisted AI extraction records with status and provenance
-15. Automated backend tests
-16. Backend API documentation and run instructions where necessary
-
-The current extraction implementation is intentionally not a complete AP employee. It does not include the frontend, email intake, matching, approval routing, accounting posting, autonomous financial actions, or the full workflow lifecycle.
-
-## Next implementation order
-
-After backend verification and commit, the intended order is:
+Email intake follows the same principle:
 
 ```text
-backend foundation + extraction
-  -> frontend implementation
-  -> workflow/approval implementation
-  -> integrations
+AP Core
+    ↓
+Email Intake Interface
+    └── Gmail / Google Workspace Adapter
 ```
 
-Each phase remains subject to scoped review; this order does not make later capabilities part of the current implementation.
+Email intake is future work.
 
-## Local development
+## Security and Data Safety
 
-The development environment should be straightforward to run on Windows with VS Code. PostgreSQL is required for the application database. Document storage uses the local filesystem adapter; no MinIO, AWS, or other cloud service is required. Configuration uses environment-provided values for the database and controlled local document-storage location; filesystem paths are never exposed through the API. Gemini configuration is required only when exercising the real extraction provider; automated tests inject a fake extraction service and do not require external AI credentials.
+* Never store secrets in source code.
+* Never commit API keys, passwords, tokens, or private keys.
+* Do not place credentials in documentation or logs.
+* Use environment variables or appropriate secret-management mechanisms.
+* Use least-privilege credentials for external integrations.
+* Enforce tenant isolation.
+* Enforce server-side authorization.
+* Avoid exposing sensitive information in API errors or debugging output.
+* Do not use production credentials in tests.
+* Use PostgreSQL as the intended production database.
+* Use migrations for database changes.
+* Preserve existing records wherever practical.
+* Avoid destructive database operations.
+* Destructive changes require explicit review and approval.
 
-## Non-goals and priorities
+## Current Implementation Slice
 
-This architecture is not intended to build a generic agent framework, multi-service enterprise platform, immediate support for every accounting system, all AP functions at once, autonomous payments, an ERP replacement, or technical complexity for its own sake.
+The current repository contains:
+
+1. Backend application skeleton
+2. PostgreSQL connection
+3. Organization and user foundation
+4. Vendor model and API
+5. Invoice model and API
+6. Invoice document model and upload API
+7. Local filesystem document-storage abstraction
+8. Database migrations
+9. Deterministic extraction validation
+10. Deterministic invoice/business validation
+11. Duplicate invoice detection
+12. Persisted validation results
+13. Gemini-backed extraction service
+14. Persisted AI extraction records
+15. Extraction failure handling
+16. Controlled V1 invoice workflow
+17. Centralized invoice-status transition rules
+18. Human approval workflow action
+19. Completion workflow action
+20. Exception/restart workflow actions
+21. Workflow API routes
+22. Workflow audit events
+23. Tenant-isolation protections
+24. Automated backend tests for the implemented functionality
+25. Next.js/TypeScript/Tailwind frontend foundation
+
+The frontend foundation exists, but the polished AP product UI has not yet been built.
+
+## Next Implementation Order
+
+After the current technical verification and commit, the intended product build order is:
+
+```text
+Brand/product identity checkpoint
+    ↓
+Frontend design system
+    ↓
+AP dashboard / work queue
+    ↓
+Invoice list
+    ↓
+Invoice detail workspace
+    ↓
+Human review flow
+    ↓
+Approval flow
+    ↓
+Completed view
+    ↓
+Audit view
+    ↓
+FastAPI integration
+    ↓
+End-to-end workflow testing
+```
+
+Do not begin polished frontend implementation until the company/product identity checkpoint is sufficiently settled.
+
+## Local Development
+
+The project is designed to run on Windows with VS Code.
+
+PostgreSQL is required for the application database.
+
+Development document storage uses the local filesystem adapter.
+
+No MinIO, AWS, or other cloud service is required for the current development setup.
+
+Configuration uses environment-provided values for the database and controlled local document-storage location.
+
+Filesystem paths must never be exposed directly through the API.
+
+Gemini configuration is required only when exercising the real provider.
+
+Automated tests inject fake extraction behavior where appropriate and do not require external AI credentials.
+
+## Non-Goals
+
+This architecture is not intended to build:
+
+* A generic AI-agent framework
+* A multi-agent swarm
+* A microservice platform
+* An ERP replacement
+* A payment platform
+* Autonomous payment execution
+* Every accounting integration immediately
+* Every AP function simultaneously
+* Technical complexity for its own sake
+
+The product should earn additional complexity through real requirements.
+
+## Engineering Priorities
 
 Prioritize decisions in this order:
 
@@ -265,6 +611,22 @@ Prioritize decisions in this order:
 
 Do not sacrifice financial correctness or data safety for AI autonomy.
 
-## Intentionally undecided assumptions
+## Intentionally Undecided
 
-The production authentication provider, production object-storage provider, first accounting integration, production hosting and deployment model, production infrastructure configuration, final scaling/deployment architecture, exact schema design, UI structure, and approval-rule configuration model remain intentionally undecided. Resolve them through scoped product and implementation work rather than assuming them here.
+The following remain intentionally undecided:
+
+* Company branding
+* Final logo
+* AP Employee name
+* Exact pricing
+* Exact first-pilot customer acquisition strategy
+* First accounting integration
+* Production authentication provider
+* Production object-storage provider
+* Production hosting/deployment model
+* Production infrastructure
+* Final scaling architecture
+* Exact future approval-rule configuration model
+* Full production UI structure
+
+These decisions should be resolved through focused product work rather than invented prematurely.

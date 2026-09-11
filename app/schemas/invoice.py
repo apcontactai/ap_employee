@@ -22,6 +22,18 @@ class InvoiceCreate(BaseModel):
         return value.strip().upper() if value else value
 
 
+class WorkflowExceptionRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Exception reason cannot be blank.")
+        return value
+
+
 class InvoiceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

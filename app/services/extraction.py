@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session
 
 from app.ai.extraction import InvoiceExtractionRequest, InvoiceExtractionService
 from app.audit.service import record_audit_event
-from app.domain.enums import ExtractionStatus
-from app.domain.models import InvoiceDocument, InvoiceExtraction
-from app.services.errors import ResourceNotFoundError
+from app.domain.enums import ExtractionStatus, InvoiceStatus
+from app.domain.models import Invoice, InvoiceDocument, InvoiceExtraction
+from app.services.errors import InvalidInvoiceStatusTransition, ResourceNotFoundError
+from app.services.workflow import InvoiceWorkflowService
 from app.storage.base import DocumentStorage
 from app.validation.extraction import validate_extraction_candidate
 
@@ -44,6 +45,26 @@ async def extract_invoice_document(
     if document is None:
         raise ResourceNotFoundError(
             "Invoice document not found in this organization."
+        )
+
+    invoice = db.scalar(
+        select(Invoice).where(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == organization_id,
+        )
+    )
+    if invoice is None:
+        raise ResourceNotFoundError("Invoice not found in this organization.")
+
+    if invoice.status in {InvoiceStatus.RECEIVED, InvoiceStatus.NEEDS_REVIEW}:
+        InvoiceWorkflowService(db).process(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=actor_user_id,
+        )
+    elif invoice.status != InvoiceStatus.PROCESSING:
+        raise InvalidInvoiceStatusTransition(
+            f"Invoice extraction cannot run from {invoice.status.value}."
         )
 
     extraction = InvoiceExtraction(
@@ -141,6 +162,14 @@ async def extract_invoice_document(
         db.commit()
         db.refresh(extraction)
 
+        if not validation_result.is_valid:
+            InvoiceWorkflowService(db).move_to_review(
+                organization_id=organization_id,
+                invoice_id=invoice_id,
+                actor_user_id=actor_user_id,
+                reason="extraction_validation_failed",
+            )
+
         return extraction
 
     except Exception as exc:
@@ -177,6 +206,18 @@ async def extract_invoice_document(
 
         db.commit()
         db.refresh(failed_extraction)
+
+        try:
+            InvoiceWorkflowService(db).exception(
+                organization_id=organization_id,
+                invoice_id=invoice_id,
+                actor_user_id=actor_user_id,
+                reason="invoice_extraction_failed",
+            )
+        except InvalidInvoiceStatusTransition:
+            # Preserve the failed extraction even if the invoice has moved to
+            # a terminal/non-extractable workflow state concurrently.
+            db.rollback()
 
         return failed_extraction
 

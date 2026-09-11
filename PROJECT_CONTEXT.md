@@ -1,180 +1,721 @@
 # Project Context
 
-## Purpose and current state
+## Purpose and Current State
 
-This document records the current product and engineering context for the project. The repository is at the beginning of development and contains initial documentation and agent instructions; no application functionality should be assumed unless it is present in the repository.
+This document records the current product and engineering context for the project.
 
-The product direction and V1 workflow below are decisions and plans, not claims that any capability has been implemented.
+The project is building the first AI employee in a broader effort to create AI employees that perform real business jobs.
 
-## Locked product
+The first employee is an **AI Accounts Payable Employee**.
 
-The first employee is an **AI Accounts Payable Employee**. It is the first product in a broader company effort to build AI employees that perform real business jobs.
+The backend foundation, AI-assisted invoice understanding, deterministic validation, controlled V1 workflow, workflow API, audit handling, tests, and frontend foundation are already implemented.
 
-The AP employee is not the final product. It should progressively take ownership of real accounts-payable work within explicit business rules, permissions, controls, auditability, and human-approval boundaries.
+The polished frontend product UI has **not** yet been built.
 
-Do not define the product as an invoice OCR product, chatbot, generic AI assistant, payment app, accounting-system replacement, or generic AI-employee platform. OCR, LLMs, and other AI may be implementation components, but they are not the complete product.
+## Locked Product Direction
 
-## Initial target customer
+The first employee is an **AI Accounts Payable Employee**.
 
-The initial target is Indian SMB and lower-mid-market companies with meaningful recurring AP workload. Typical characteristics include:
+It is the first product in a broader company effort to build AI employees that perform real business jobs.
 
-- approximately 50–500 employees
-- approximately 100–1,000 supplier invoices per month
-- a finance or AP team of roughly 2–10 people, or a similarly small finance function
-- existing accounting or ERP software such as Tally, Zoho Books, or another business accounting system
-- invoices commonly arriving through email or PDF, and potentially other channels
-- approvals involving managers, finance staff, founders, or department heads
-- meaningful manual work to collect invoices, validate them, route approvals, follow up, resolve exceptions, and prepare accounting entries
+The AP Employee is not the final company product.
 
-These are target characteristics, not hard eligibility requirements. Do not assume every business in this range has the same workflow.
+The long-term direction is:
 
-## AI employee model
+```text
+Company
+    ↓
+AI Employees
+    ├── AP Employee
+    ├── Sales Employee
+    ├── HR Employee
+    ├── Finance Employee
+    └── Future Employees
+```
 
-An AI employee has a clearly defined job, responsibilities, goals, access to specific business tools, permissions, company-specific instructions and rules, useful state or memory, action capabilities, decision boundaries, escalation rules, human approval for consequential actions, an audit trail, and measurable performance.
+Each employee should eventually have:
 
-An LLM is only one component. Reliable execution also requires deterministic validation, structured data, application state, business rules, permissions, integrations, AI reasoning, human approval, and audit logging. Do not rely on an LLM alone for financial correctness.
+* Identity
+* Role and responsibilities
+* Goals
+* Knowledge
+* Tools
+* Permissions
+* Schedule
+* Decision rules
+* Escalation rules
+* Memory/state
+* Performance metrics
+* Audit logs
 
-## Core AP job
+The LLM is only one component.
 
-The initial job of the AP employee is to take incoming supplier invoices, understand and validate them, determine what needs to happen, route them through the company's approval workflow, follow up on stalled actions, handle routine exceptions when it can do so safely, escalate cases requiring human judgment, and prepare clean accounting-ready transaction data.
+Reliable AI employees require deterministic validation, application state, business rules, permissions, integrations, human approval, and auditability.
 
-The product is the employee and its workflow, not merely invoice OCR.
+## Product Definition
 
-## Intended V1 workflow
+Do not define the AP Employee as:
 
-This describes the broader intended V1 workflow, not the first coding increment. The current implementation sequence is defined in `ARCHITECTURE.md`.
+* An invoice OCR tool
+* A chatbot
+* A generic AI assistant
+* A payment app
+* An accounting-system replacement
+* A generic AI-agent framework
 
-### 1. Invoice intake
+OCR, LLMs, and other AI technologies are implementation components.
 
-- Use a dedicated AP inbox and/or controlled upload.
-- Ingest invoice documents and relevant attachments.
+The product is the employee and its ability to perform and coordinate real AP work.
 
-### 2. Invoice understanding
+## Core AP Job
 
-Extract structured invoice information, including vendor, invoice number, dates, amounts, taxes, line items, PO reference, payment terms, and other relevant fields.
+The long-term AP employee should progressively take responsibility for:
 
-### 3. Validation
+* Invoice intake
+* Invoice understanding
+* Validation
+* Duplicate detection
+* PO matching
+* Receipt matching
+* Approval routing
+* Exception handling
+* Follow-ups
+* Vendor communication
+* AP records
+* Accounting integrations
+* Reconciliation
+* Payment preparation
+* Recurring invoice handling
+* Month-end AP assistance
+* Auditability and performance measurement
 
-Apply required-field, arithmetic, duplicate-detection, vendor-matching, tax or GST-related basic validation where appropriate, PO or reference, and other deterministic business checks.
+These capabilities are introduced incrementally.
 
-### 4. Matching
+## V1 Product Scope
 
-- Match invoices to POs where PO data exists and to receipts or GRNs where receipt data exists.
-- Support 2-way and 3-way matching concepts.
-- Clearly identify mismatches and missing evidence.
+V1 is intentionally focused.
 
-### 5. Approval routing
+The implemented V1 workflow is:
 
-Route invoices using company-defined approval rules. Rules may consider amount, department, vendor, PO status, exception status, and other approved factors.
+```text
+RECEIVED
+    ↓
+PROCESSING
+    ├──→ NEEDS_REVIEW
+    ├──→ READY_FOR_APPROVAL
+    └──→ EXCEPTION
+              ↓
+        PROCESSING / NEEDS_REVIEW
 
-### 6. Approval follow-up
+READY_FOR_APPROVAL
+    ↓
+APPROVED
+    ↓
+COMPLETED
+```
 
-- Notify approvers and track pending approvals.
-- Send reminders and escalate according to configured rules.
-- Record all follow-up actions.
+Legacy compatibility is intentionally preserved:
 
-### 7. Exception handling
+```text
+PROCESSING
+    ↓
+VALIDATION_REQUIRED
+    ↓
+VALIDATED
+    ↓
+READY_FOR_APPROVAL
+```
 
-- Classify exceptions and explain why an invoice is blocked.
-- Resolve routine, low-risk issues only where deterministic rules or sufficiently reliable logic permit it.
-- Escalate uncertain, unusual, high-risk, or financially consequential cases to people.
+### Status meanings
 
-### 8. Accounting-ready output
+`RECEIVED`
 
-- Produce structured, validated transaction data.
-- Establish a clean integration boundary for accounting and ERP systems.
-- Do not hard-code the architecture around one accounting platform.
+The invoice exists in the system.
 
-Tally is an important initial or future integration candidate because it supports XML, JSON, ODBC, and external read/write integration. The core employee must not depend on Tally-specific assumptions.
+`PROCESSING`
 
-### 9. Audit trail
+The AI employee is working on the invoice.
 
-Maintain sufficient history for operational review and auditability, including invoice lifecycle state, important validations, decisions, automated actions, human approvals or rejections, escalations, and exceptions.
+`NEEDS_REVIEW`
 
-## Product philosophy and competitive reality
+The invoice is understood, but a business/data issue requires human attention.
 
-Build for real business value rather than an impressive demo. The first usable version should solve a real AP job well enough that a business could reasonably pay for it.
+Example: a required business field is missing or deterministic validation fails.
 
-Prefer reliable execution, clear business outcomes, measurable time or effort reduction, strong exception handling, controlled autonomy, auditability, simple workflows, and maintainable architecture. Avoid unnecessary dashboards, excessive configuration, generic AI features, competitor-driven features, premature platform-building, unnecessary replacement of accounting systems, and autonomous financial actions without appropriate controls.
+`READY_FOR_APPROVAL`
 
-AP automation is a competitive market. Existing products include TallyIra / Docs by Ira, Zoho Books BillPay, Stampli, BILL, Tipalti, APilot, Billacle, AccuRaik, NexumFlow, TaskAutomate, and other AP or invoice-automation products. Do not claim this project is entering an empty market or use lack of competition as the reason for the product.
+Automated checks have passed and the invoice is ready for explicit human approval.
 
-The strategy is to compete through product quality, workflow execution, reliability, customer-specific automation, integration, usability, and the employee's ability to own work rather than merely extract documents.
+`APPROVED`
 
-## V1 out of scope
+An authorized human has explicitly approved the invoice.
 
-Unless later approved, V1 excludes:
+`COMPLETED`
 
-- autonomous bank or payment execution
-- a full payment platform
-- a vendor-onboarding platform
-- a complete procurement suite
-- accounts receivable
-- bank reconciliation
-- GST return filing
-- a full fraud-investigation platform
-- every ERP or accounting integration
-- a mobile application
-- a WhatsApp-first product
-- multi-country tax compliance
-- a large analytics or BI suite
-- unrelated finance workflows
+V1 AP processing is complete.
 
-These may become future capabilities after the core AP employee proves useful.
+This does **not** mean that payment was made or accounting was posted.
 
-## Human control, auditability, and security
+`EXCEPTION`
 
-The system must not blindly execute consequential financial actions. It must not autonomously release significant payments or take other high-impact financial actions without explicitly designed controls and approval.
+An operational or processing problem prevents safe continuation.
 
-Human review is required or strongly preferred for unusual or high-value transactions, unresolved exceptions, ambiguous accounting treatment, risky vendor changes, payment release, and actions outside configured authority.
+Example: extraction or another processing operation failed.
 
-Important operations should record what the system received, determined, checked, proposed or took, who approved consequential actions, and what happened afterward.
+`VALIDATION_REQUIRED` / `VALIDATED`
 
-Never place API keys, passwords, tokens, credentials, private financial information, or other secrets in source code, documentation, logs, Git commits, or example configuration. Use appropriate environment or secret-management mechanisms and least-privilege access. Do not expose sensitive information in errors or debugging output.
+Legacy states retained for compatibility with the original validation workflow and existing records.
 
-## V1 success definition
+## NEEDS_REVIEW vs EXCEPTION
 
-The intended business outcome is:
+These states must remain distinct.
 
-> Give the employee the AP inbox and configured company rules; it processes routine supplier invoices, identifies and explains exceptions, routes approvals, follows up on stalled actions, and leaves the finance team primarily with work that genuinely requires human judgment.
+### NEEDS_REVIEW
 
-The goal is not 100% autonomous AP. The goal is reliable reduction of routine AP work while maintaining control.
+The invoice is sufficiently understood, but a business/data issue requires human attention.
 
-## Current implementation technology baseline
+### EXCEPTION
 
-The current development baseline is Python and FastAPI for the backend; PostgreSQL, SQLAlchemy, and Alembic for database work; Next.js and TypeScript for a subsequent frontend increment; and pytest for backend testing. These are the technologies intended for development, not claims that they are already implemented.
+The system cannot safely continue because of an operational or processing problem.
 
-Development document storage will use a local filesystem adapter behind a storage abstraction. A production object-storage provider will be selected later.
+This distinction is important for the eventual AP work queue because the human needs to know whether they are reviewing a business issue or recovering from a system/process failure.
 
-## Product decisions still not locked
+## V1 Out of Scope
 
-- exact pricing
-- exact initial customer-acquisition strategy
-- exact accounting integration chosen for the first pilot
-- production hosting and deployment model
-- production authentication provider
-- production object-storage provider
-- production infrastructure configuration and final scaling/deployment architecture
-- exact database design
-- exact UI structure
-- exact approval-rule configuration model
+V1 intentionally excludes:
 
-Do not invent answers for these decisions.
+* PO matching
+* Receipt/GRN matching
+* Accounting posting
+* Tally integration
+* Zoho integration
+* Payment execution
+* Vendor creation
+* Vendor onboarding automation
+* Vendor email automation
+* Email intake
+* Advanced reconciliation
+* Recurring invoice automation
+* Month-end AP assistance
+* Multi-agent swarm
+* Large generalized AI-agent framework
+* Full enterprise integrations
+* Autonomous financial execution
+* Production deployment infrastructure
+* Production authentication
+* Production object storage
 
-## Engineering direction and change discipline
+These are later-stage capabilities.
 
-Build incrementally. Do not create a large AI-employee platform before the first employee has a valuable real workflow. Reuse architecture where it is natural, but avoid premature abstraction.
+## Current Backend Implementation
 
-Prefer simple, understandable components over unnecessary frameworks or infrastructure. Keep business-critical decisions explicit and testable; validate AI-generated decisions wherever deterministic validation is possible. External actions need clear boundaries and failure handling.
+The current backend uses:
 
-When modifying the project:
+* FastAPI
+* PostgreSQL
+* SQLAlchemy
+* Alembic
+* Python
+* pytest
 
-- Inspect existing work and dependencies before changing them.
-- Preserve files, code, configuration, data, schemas, and working behavior unless the task explicitly requires a change.
-- Make the smallest reasonable change and verify existing behavior afterward.
-- Do not introduce dependencies, services, databases, frameworks, or infrastructure without a concrete reason.
-- Do not wipe or reset databases, replace existing data with test data, perform destructive migrations without explicit approval, or remove dependencies or configuration without a clear reason.
-- Do not rewrite working systems unnecessarily or make changes outside the requested task.
-- Explain significant architectural or data-model changes.
+The backend contains:
 
-If a potentially destructive change is necessary but has not been explicitly authorized, stop and request approval. Use safe, reversible migrations where practical and preserve existing records.
+* Organization
+* User
+* Vendor
+* Invoice
+* InvoiceDocument
+* InvoiceValidation
+* AuditEvent
+* InvoiceExtraction
+
+The invoice status model contains:
+
+* RECEIVED
+* PROCESSING
+* NEEDS_REVIEW
+* READY_FOR_APPROVAL
+* APPROVED
+* COMPLETED
+* EXCEPTION
+* VALIDATION_REQUIRED
+* VALIDATED
+
+The centralized transition map controls allowed workflow movement.
+
+## Current Workflow Service
+
+`InvoiceWorkflowService` implements:
+
+* `process`
+* `move_to_review`
+* `mark_ready_for_approval`
+* `approve`
+* `complete`
+* `exception`
+* `restart`
+
+Workflow actions:
+
+* Validate the current state
+* Preserve tenant boundaries
+* Persist state changes
+* Record audit events
+* Reject invalid transitions
+* Preserve human approval requirements
+
+The API exposes:
+
+```text
+POST /{invoice_id}/workflow/process
+
+POST /{invoice_id}/workflow/ready-for-approval
+
+POST /{invoice_id}/workflow/approve
+
+POST /{invoice_id}/workflow/complete
+
+POST /{invoice_id}/workflow/exception
+
+POST /{invoice_id}/workflow/restart
+```
+
+Invalid workflow transitions return HTTP 409.
+
+Missing invoices return HTTP 404.
+
+## Extraction Architecture
+
+Gemini is used as the current invoice extraction provider through the Google Gen AI SDK.
+
+The extraction service:
+
+1. Verifies the invoice/document.
+2. Moves compatible invoices into processing.
+3. Sends the invoice PDF to the extraction provider.
+4. Receives structured candidate data.
+5. Validates the extraction result.
+6. Persists the extraction result and provenance.
+7. Moves invalid extraction results to `NEEDS_REVIEW`.
+8. Persists failed extraction attempts.
+9. Moves extraction failures to `EXCEPTION`.
+
+The provider is isolated behind an application service boundary.
+
+The LLM is treated as an untrusted extraction component.
+
+## Important AI Safety Boundary
+
+Gemini output does **not** automatically become trusted invoice accounting data.
+
+The current extraction implementation intentionally does not automatically populate the authoritative invoice fields from the model output.
+
+The model is explicitly prevented from:
+
+* Guessing
+* Making approval decisions
+* Creating vendors
+* Making accounting decisions
+
+Deterministic validation remains responsible for financial consistency.
+
+## Two Validation Layers
+
+The project intentionally has two separate validation concepts.
+
+### Extraction Validation
+
+Checks whether the AI-produced extraction candidate is structurally trustworthy.
+
+Current checks include:
+
+* Vendor name
+* Invoice number
+* Invoice date
+* ISO date format
+* Currency
+* Three-letter currency code
+* Total
+* Non-negative monetary values
+* Subtotal/tax when supplied
+* Subtotal + tax = total
+* Missing amount-component warnings
+
+### Invoice Validation
+
+Checks the actual invoice/business record.
+
+Current checks include:
+
+* Organization/vendor relationship
+* Invoice number/date/currency
+* Monetary validity
+* Amount consistency
+* Duplicate invoice detection
+
+These validators must not be collapsed into one generic validator.
+
+## Approval Safety
+
+The current V1 system does not autonomously approve invoices.
+
+An invoice must reach:
+
+```text
+READY_FOR_APPROVAL
+```
+
+before the explicit human approval operation.
+
+Approval then moves it to:
+
+```text
+APPROVED
+```
+
+Completion then moves it to:
+
+```text
+COMPLETED
+```
+
+No payment or accounting posting occurs as part of completion.
+
+## Audit
+
+Audit events are recorded for important workflow operations.
+
+The existing audit model uses:
+
+```text
+occurred_at
+```
+
+as the event timestamp.
+
+Do not rename this to `created_at` merely for consistency with another model.
+
+Important workflow events include:
+
+* Processing started
+* Workflow transition
+* Validation execution
+* Approval
+* Completion
+* Exception
+* Exception restart
+* Extraction-related events
+
+Audit logging is part of the backend architecture rather than a frontend-only feature.
+
+## Database and Migration State
+
+Database:
+
+```text
+PostgreSQL 17
+```
+
+Database name:
+
+```text
+ap_employee
+```
+
+The V1 workflow migration is:
+
+```text
+0003_v1_workflow
+```
+
+Its down revision is:
+
+```text
+0002_add_invoice_extraction
+```
+
+The migration adds the V1 workflow enum values:
+
+* NEEDS_REVIEW
+* READY_FOR_APPROVAL
+* APPROVED
+* COMPLETED
+
+The migration intentionally does not attempt to remove PostgreSQL enum values during downgrade because enum-value removal is unsafe/non-trivial.
+
+Existing records must be preserved.
+
+Database changes must use Alembic migrations.
+
+Do not reset or wipe the database.
+
+## Storage
+
+Development uses a local filesystem storage abstraction.
+
+The application enforces safe paths and a document-size limit.
+
+Large invoice documents are not stored directly in PostgreSQL.
+
+Production object storage will be selected later.
+
+## Multi-Tenancy
+
+Development tenant context uses:
+
+```text
+X-Organization-ID
+X-User-ID
+```
+
+Tenant ownership must be respected throughout the backend.
+
+Never allow an invoice, vendor, document, extraction, validation result, or audit record from one organization to be accessed through another organization's context.
+
+## Frontend
+
+The frontend foundation has already been created under:
+
+```text
+frontend/
+```
+
+It uses:
+
+* Next.js
+* TypeScript
+* Tailwind CSS
+* App Router
+* `src/` directory
+
+The frontend foundation was created successfully with `create-next-app`.
+
+The polished UI has not yet been started.
+
+Do not replace the frontend architecture with a different stack.
+
+Do not move the core backend to Supabase or Lovable.
+
+The authoritative business logic remains in FastAPI/PostgreSQL.
+
+## Frontend Product Direction
+
+The frontend should answer:
+
+* What is my AI employee doing?
+* What needs my attention?
+* What is ready for approval?
+* What has been completed?
+
+Core screens:
+
+1. Dashboard / work queue
+2. Invoice list
+3. Invoice detail
+4. Human review
+5. Approval
+6. Completed
+7. Audit
+8. Settings later
+
+The frontend should look like an actual business application, not developer tooling.
+
+## Branding Checkpoint
+
+Before polished frontend work, the company/product identity needs to be discussed with the user's brother.
+
+The focused branding checkpoint should establish:
+
+* Company name
+* Basic logo direction
+* Company visual theme
+* AP Employee name
+* AP Employee personality/visual direction
+
+A complete brand book is not required.
+
+The goal is to establish enough shared identity to create a coherent frontend design system.
+
+Company branding should provide shared DNA across future AI employees.
+
+Individual employees may have subtle role-specific accents and personality without becoming completely unrelated products.
+
+## Business Strategy
+
+The product should eventually be positioned around:
+
+> AI employee that actually performs AP work.
+
+It should not overclaim autonomy.
+
+V1 is a controlled AP workflow product, not a fully autonomous financial employee.
+
+The product should compete through:
+
+* Workflow execution
+* Reliability
+* Exception handling
+* Usability
+* Auditability
+* Controlled autonomy
+* Customer-specific automation
+* Integration capability
+
+The AP automation market is competitive.
+
+Do not claim that the project is entering an empty market.
+
+## Initial Customer Direction
+
+The initial target is Indian SMB and lower-mid-market companies with meaningful recurring AP workload.
+
+Typical characteristics may include:
+
+* Approximately 50–500 employees
+* Approximately 100–1,000 supplier invoices per month
+* Finance/AP team of roughly 2–10 people
+* Existing accounting or ERP software
+* Invoice-heavy email/PDF workflows
+* Manual approval and exception handling
+
+These are target characteristics, not hard eligibility rules.
+
+## Pricing
+
+Pricing is **not locked**.
+
+Earlier hypothetical pricing such as:
+
+* ₹2,999/month
+* ₹5,999/month
+* ₹12,999/month
+* Custom Business
+
+is only a pricing hypothesis.
+
+It must not be presented as final pricing until validated with real customers.
+
+## Development Constraints
+
+The project is being developed incrementally.
+
+The user is a beginner in coding and intends to use AI heavily while learning technical concepts as needed.
+
+The project should therefore favor:
+
+* Understandable architecture
+* Small changes
+* Clear reasoning
+* Strong verification
+* Practical business value
+* Minimal unnecessary infrastructure
+
+Do not turn the project into a generalized AI platform prematurely.
+
+## Coding Change Discipline
+
+Before changing code:
+
+1. Inspect the current implementation.
+2. Understand dependencies and side effects.
+3. Preserve existing functionality.
+4. Make the smallest reasonable change.
+5. Verify the result.
+
+Do not:
+
+* Delete `.venv`
+* Reset Git history
+* Reinitialize Git
+* Force push
+* Reset the database
+* Wipe existing records
+* Destructively migrate without explicit approval
+* Remove dependencies without a real reason
+* Remove working configuration unnecessarily
+* Modify tests unnecessarily
+
+`tests/test_extraction.py` should not be repeatedly rewritten. Add separate tests for new concerns when practical.
+
+If a destructive change is genuinely necessary, explain it and obtain approval first.
+
+## Current Verification State
+
+The previously verified local state had:
+
+```text
+32 tests passed
+compileall clean
+git diff --check clean
+```
+
+The new workflow tests are in:
+
+```text
+tests/test_invoice_workflow.py
+```
+
+They cover:
+
+* Valid workflow sequence
+* Invalid transitions
+* Tenant isolation
+* Exception/restart
+* Readiness checks
+* Extraction validation → review
+* Extraction failure → exception
+* No automatic approval
+
+The current ZIP review confirmed that the repository structure and implementation are aligned with the locked project direction.
+
+The remaining Git cleanup is limited to ensuring that line-ending-only changes do not create unnecessary diff noise and that the corrected documentation is staged intentionally.
+
+## Next Build Order
+
+After the branding checkpoint:
+
+```text
+Brand/product identity
+    ↓
+Frontend design system
+    ↓
+AP dashboard / work queue
+    ↓
+Invoice list
+    ↓
+Invoice detail
+    ↓
+Human review
+    ↓
+Approval
+    ↓
+Completed
+    ↓
+Audit
+    ↓
+FastAPI integration
+    ↓
+Full V1 workflow testing
+```
+
+Do not begin unrelated features during this phase.
+
+## Current Project Position
+
+The project is currently at:
+
+```text
+Backend foundation       READY
+AI extraction            READY
+Deterministic validation READY
+V1 workflow              READY
+Database migration       APPLIED
+Workflow tests           PASSING
+Frontend foundation      CREATED
+Polished frontend        NOT STARTED
+Brand identity           NEEDS BROTHER DISCUSSION
+```
+
+The next immediate technical goal is a clean, verified Git commit of the current state.
+
+The next product-development goal after that is the branding checkpoint followed by the frontend design system and AP work queue.

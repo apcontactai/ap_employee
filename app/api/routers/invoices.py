@@ -13,10 +13,12 @@ from app.schemas.invoice import (
     InvoiceDocumentRead,
     InvoiceExtractionRead,
     InvoiceRead,
+    WorkflowExceptionRequest,
     InvoiceValidationRead,
 )
 from app.services.errors import InvalidInvoiceStatusTransition, ResourceNotFoundError
 from app.services.extraction import extract_invoice_document
+from app.services.workflow import InvoiceWorkflowService
 from app.services.invoice import (
     attach_document,
     create_invoice,
@@ -167,6 +169,122 @@ def validate_invoice_endpoint(
             invoice_id=invoice_id,
         )
         return InvoiceValidationRead.model_validate(validation)
+    except ResourceNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/{invoice_id}/workflow/process", response_model=InvoiceRead)
+def process_invoice_workflow_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    try:
+        return InvoiceWorkflowService(db).process(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=tenant.user_id,
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/{invoice_id}/workflow/ready-for-approval", response_model=InvoiceRead)
+def ready_for_approval_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    try:
+        return InvoiceWorkflowService(db).mark_ready_for_approval(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=tenant.user_id,
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/{invoice_id}/workflow/approve", response_model=InvoiceRead)
+def approve_invoice_workflow_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    try:
+        return InvoiceWorkflowService(db).approve(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=tenant.user_id,
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/{invoice_id}/workflow/complete", response_model=InvoiceRead)
+def complete_invoice_workflow_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    try:
+        return InvoiceWorkflowService(db).complete(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=tenant.user_id,
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/{invoice_id}/workflow/exception", response_model=InvoiceRead)
+def exception_invoice_workflow_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    payload: WorkflowExceptionRequest,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    try:
+        return InvoiceWorkflowService(db).exception(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=tenant.user_id,
+            reason=payload.reason.strip(),
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/{invoice_id}/workflow/restart", response_model=InvoiceRead)
+def restart_invoice_workflow_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceRead:
+    try:
+        return InvoiceWorkflowService(db).restart(
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            actor_user_id=tenant.user_id,
+        )
     except ResourceNotFoundError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
     except InvalidInvoiceStatusTransition as error:

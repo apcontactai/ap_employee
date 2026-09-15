@@ -1,39 +1,67 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import InvoiceExtractionService
 from app.api.deps import TenantContext, get_tenant_context
 from app.db.session import get_db
+from app.domain.models import InvoiceDocument, InvoiceExtraction
 from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceDocumentRead,
     InvoiceExtractionRead,
     InvoiceRead,
-    WorkflowExceptionRequest,
+    InvoiceReviewUpdate,
     InvoiceValidationRead,
+    WorkflowExceptionRequest,
 )
-from app.services.errors import InvalidInvoiceStatusTransition, ResourceNotFoundError
+from app.services.errors import (
+    InvalidInvoiceStatusTransition,
+    ResourceNotFoundError,
+)
 from app.services.extraction import extract_invoice_document
-from app.services.workflow import InvoiceWorkflowService
 from app.services.invoice import (
     attach_document,
     create_invoice,
     get_invoice,
     get_invoice_document,
     list_invoices,
+    update_invoice_after_review,
     validate_and_persist_invoice,
 )
+from app.services.reconciliation import reconcile_invoice
+from app.services.workflow import InvoiceWorkflowService
 from app.storage.dependencies import get_document_storage
-from app.storage.local import DocumentTooLargeError, LocalFilesystemDocumentStorage
+from app.storage.local import (
+    DocumentTooLargeError,
+    LocalFilesystemDocumentStorage,
+)
 
-router = APIRouter(prefix="/organizations/{organization_id}/invoices", tags=["invoices"])
+
+router = APIRouter(
+    prefix="/organizations/{organization_id}/invoices",
+    tags=["invoices"],
+)
 
 
-@router.post("", response_model=InvoiceRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=InvoiceRead,
+    status_code=status.HTTP_201_CREATED,
+)
 def create_invoice_endpoint(
     organization_id: UUID,
     payload: InvoiceCreate,
@@ -54,17 +82,31 @@ def create_invoice_endpoint(
             total=payload.total,
         )
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
 
 
-@router.get("", response_model=list[InvoiceRead])
+@router.get(
+    "",
+    response_model=list[InvoiceRead],
+)
 def list_invoices_endpoint(
     organization_id: UUID,
     _: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
-    limit: int = Query(default=100, ge=1, le=100),
+    limit: int = Query(
+        default=100,
+        ge=1,
+        le=100,
+    ),
 ) -> list[InvoiceRead]:
-    return list_invoices(db, organization_id=organization_id, limit=limit)
+    return list_invoices(
+        db,
+        organization_id=organization_id,
+        limit=limit,
+    )
 
 
 @router.post(
@@ -78,7 +120,9 @@ def attach_document_endpoint(
     file: UploadFile = File(...),
     tenant: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
-    storage: LocalFilesystemDocumentStorage = Depends(get_document_storage),
+    storage: LocalFilesystemDocumentStorage = Depends(
+        get_document_storage
+    ),
 ) -> InvoiceDocumentRead:
     try:
         return attach_document(
@@ -92,7 +136,10 @@ def attach_document_endpoint(
             source=file.file,
         )
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
     except DocumentTooLargeError as error:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -102,7 +149,10 @@ def attach_document_endpoint(
         file.file.close()
 
 
-@router.get("/{invoice_id}/documents/{document_id}", response_model=InvoiceDocumentRead)
+@router.get(
+    "/{invoice_id}/documents/{document_id}",
+    response_model=InvoiceDocumentRead,
+)
 def get_invoice_document_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -118,7 +168,10 @@ def get_invoice_document_endpoint(
             document_id=document_id,
         )
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
 
 
 @router.post(
@@ -135,7 +188,9 @@ async def extract_invoice_document_endpoint(
         Depends(get_extraction_service),
     ],
     db: Session = Depends(get_db),
-    storage: LocalFilesystemDocumentStorage = Depends(get_document_storage),
+    storage: LocalFilesystemDocumentStorage = Depends(
+        get_document_storage
+    ),
 ) -> InvoiceExtractionRead:
     try:
         return await extract_invoice_document(
@@ -152,9 +207,60 @@ async def extract_invoice_document_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(error),
         ) from error
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/validate", response_model=InvoiceValidationRead)
+@router.get(
+    "/{invoice_id}/extraction",
+    response_model=InvoiceExtractionRead,
+)
+def get_latest_invoice_extraction_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Session = Depends(get_db),
+) -> InvoiceExtractionRead:
+    try:
+        get_invoice(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+
+        extraction = db.scalar(
+            select(InvoiceExtraction)
+            .where(
+                InvoiceExtraction.invoice_id == invoice_id,
+                InvoiceExtraction.organization_id == organization_id,
+            )
+            .order_by(
+                InvoiceExtraction.created_at.desc(),
+                InvoiceExtraction.id.desc(),
+            )
+        )
+
+        if extraction is None:
+            raise ResourceNotFoundError(
+                "No extraction exists for this invoice."
+            )
+
+        return extraction
+
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
+@router.post(
+    "/{invoice_id}/validate",
+    response_model=InvoiceValidationRead,
+)
 def validate_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -168,33 +274,225 @@ def validate_invoice_endpoint(
             actor_user_id=tenant.user_id,
             invoice_id=invoice_id,
         )
+
         return InvoiceValidationRead.model_validate(validation)
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/workflow/process", response_model=InvoiceRead)
-def process_invoice_workflow_endpoint(
+@router.patch(
+    "/{invoice_id}/review",
+    response_model=InvoiceRead,
+)
+def update_invoice_after_review_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
+    payload: InvoiceReviewUpdate,
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
+    """
+    Apply an explicit human correction to an invoice under review.
+
+    This endpoint changes only the stored invoice business record.
+
+    It does not:
+    - copy values from AI extraction automatically;
+    - approve the invoice;
+    - complete the invoice;
+    - perform payment;
+    - perform accounting posting.
+    """
+
     try:
-        return InvoiceWorkflowService(db).process(
+        return update_invoice_after_review(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+            vendor_id=payload.vendor_id,
+            invoice_number=payload.invoice_number,
+            invoice_date=payload.invoice_date,
+            currency=payload.currency,
+            subtotal=payload.subtotal,
+            tax=payload.tax,
+            total=payload.total,
+        )
+
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+    except InvalidInvoiceStatusTransition as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+
+@router.post(
+    "/{invoice_id}/reconciliation",
+    response_model=dict[str, object],
+)
+def reconcile_invoice_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    extraction_id: UUID = Query(...),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """
+    Reconcile one invoice against one specific extraction.
+
+    Reconciliation is observational only. It compares the stored
+    invoice record with the selected extraction and persists the
+    comparison without modifying either source.
+    """
+
+    try:
+        reconciliation, result = reconcile_invoice(
+            db,
             organization_id=organization_id,
             invoice_id=invoice_id,
-            actor_user_id=tenant.user_id,
+            extraction_id=extraction_id,
         )
+
+        db.commit()
+        db.refresh(reconciliation)
+
+        return {
+            "id": str(reconciliation.id),
+            "organization_id": str(reconciliation.organization_id),
+            "invoice_id": str(reconciliation.invoice_id),
+            "extraction_id": str(reconciliation.extraction_id),
+            "overall_status": result.overall_status,
+            "results": jsonable_encoder(result.results),
+            "performed_at": reconciliation.performed_at,
+        }
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+
+@router.post(
+    "/{invoice_id}/workflow/process",
+    response_model=InvoiceRead,
+)
+async def process_invoice_workflow_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    extraction_service: Annotated[
+        InvoiceExtractionService,
+        Depends(get_extraction_service),
+    ],
+    db: Session = Depends(get_db),
+    storage: LocalFilesystemDocumentStorage = Depends(
+        get_document_storage
+    ),
+) -> InvoiceRead:
+    """
+    Start complete AP Employee invoice processing.
+
+    The process endpoint intentionally coordinates the existing workflow
+    and extraction services rather than duplicating their business logic.
+
+    Flow:
+
+        RECEIVED
+            ↓
+        PROCESSING
+            ↓
+        AI extraction
+            ↓
+        extraction validation
+            ↓
+        deterministic invoice validation
+            ↓
+        READY_FOR_APPROVAL / NEEDS_REVIEW
+
+    If extraction itself fails, the extraction service records the failure
+    and moves the invoice to EXCEPTION.
+
+    AI output remains untrusted and does not directly approve, pay,
+    create vendors, or perform accounting posting.
+    """
+
+    try:
+        document = db.scalar(
+            select(InvoiceDocument)
+            .where(
+                InvoiceDocument.invoice_id == invoice_id,
+                InvoiceDocument.organization_id == organization_id,
+            )
+            .order_by(
+                InvoiceDocument.created_at.desc()
+            )
+        )
+
+        if document is None:
+            raise ResourceNotFoundError(
+                "No invoice document is attached to this invoice."
+            )
+
+        await extract_invoice_document(
+            db,
+            storage=storage,
+            extraction_service=extraction_service,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+            document_id=document.id,
+        )
+
+        return get_invoice(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/workflow/ready-for-approval", response_model=InvoiceRead)
+@router.post(
+    "/{invoice_id}/workflow/ready-for-approval",
+    response_model=InvoiceRead,
+)
 def ready_for_approval_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -207,13 +505,24 @@ def ready_for_approval_endpoint(
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
         )
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/workflow/approve", response_model=InvoiceRead)
+@router.post(
+    "/{invoice_id}/workflow/approve",
+    response_model=InvoiceRead,
+)
 def approve_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -226,13 +535,24 @@ def approve_invoice_workflow_endpoint(
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
         )
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/workflow/complete", response_model=InvoiceRead)
+@router.post(
+    "/{invoice_id}/workflow/complete",
+    response_model=InvoiceRead,
+)
 def complete_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -245,13 +565,24 @@ def complete_invoice_workflow_endpoint(
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
         )
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/workflow/exception", response_model=InvoiceRead)
+@router.post(
+    "/{invoice_id}/workflow/exception",
+    response_model=InvoiceRead,
+)
 def exception_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -266,13 +597,24 @@ def exception_invoice_workflow_endpoint(
             actor_user_id=tenant.user_id,
             reason=payload.reason.strip(),
         )
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.post("/{invoice_id}/workflow/restart", response_model=InvoiceRead)
+@router.post(
+    "/{invoice_id}/workflow/restart",
+    response_model=InvoiceRead,
+)
 def restart_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -285,13 +627,24 @@ def restart_invoice_workflow_endpoint(
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
         )
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
     except InvalidInvoiceStatusTransition as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
-@router.get("/{invoice_id}", response_model=InvoiceRead)
+@router.get(
+    "/{invoice_id}",
+    response_model=InvoiceRead,
+)
 def get_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
@@ -299,6 +652,14 @@ def get_invoice_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return get_invoice(db, organization_id=organization_id, invoice_id=invoice_id)
+        return get_invoice(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+
     except ResourceNotFoundError as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error

@@ -8,9 +8,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Configuration loaded from environment variables, never source-code secrets."""
+    """Configuration loaded from environment variables and local .env."""
 
-    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+        extra="ignore",
+    )
 
     app_name: str = "AI Accounts Payable Employee"
     app_environment: str = "development"
@@ -24,8 +28,12 @@ class Settings(BaseSettings):
     @classmethod
     def require_postgres_outside_tests(cls, value: str, info) -> str:
         environment = info.data.get("app_environment", "development")
+
         if environment != "testing" and not value.startswith("postgresql"):
-            raise ValueError("DATABASE_URL must use PostgreSQL outside the test environment")
+            raise ValueError(
+                "DATABASE_URL must use PostgreSQL outside the test environment"
+            )
+
         return value
 
 

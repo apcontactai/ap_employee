@@ -12,9 +12,62 @@ class InvoiceCreate(BaseModel):
     invoice_number: str | None = Field(default=None, max_length=128)
     invoice_date: date | None = None
     currency: str | None = Field(default=None, max_length=3)
-    subtotal: Decimal | None = Field(default=None, max_digits=18, decimal_places=2)
-    tax: Decimal | None = Field(default=None, max_digits=18, decimal_places=2)
-    total: Decimal | None = Field(default=None, max_digits=18, decimal_places=2)
+    subtotal: Decimal | None = Field(
+        default=None,
+        max_digits=18,
+        decimal_places=2,
+    )
+    tax: Decimal | None = Field(
+        default=None,
+        max_digits=18,
+        decimal_places=2,
+    )
+    total: Decimal | None = Field(
+        default=None,
+        max_digits=18,
+        decimal_places=2,
+    )
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str | None) -> str | None:
+        return value.strip().upper() if value else value
+
+
+class InvoiceReviewUpdate(BaseModel):
+    """
+    Explicit human correction submitted while an invoice is under review.
+
+    These values become the stored invoice record only because a human
+    explicitly submitted them. They are never populated automatically
+    from AI extraction.
+    """
+
+    vendor_id: UUID
+    invoice_number: str | None = Field(
+        default=None,
+        max_length=128,
+    )
+    invoice_date: date | None = None
+    currency: str | None = Field(
+        default=None,
+        max_length=3,
+    )
+    subtotal: Decimal | None = Field(
+        default=None,
+        max_digits=18,
+        decimal_places=2,
+    )
+    tax: Decimal | None = Field(
+        default=None,
+        max_digits=18,
+        decimal_places=2,
+    )
+    total: Decimal | None = Field(
+        default=None,
+        max_digits=18,
+        decimal_places=2,
+    )
 
     @field_validator("currency")
     @classmethod

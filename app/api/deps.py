@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.domain.models import User
+from app.api.identity import HumanPrincipal, get_human_principal
+from app.domain.enums import MembershipStatus
+from app.domain.models import OrganizationMembership
 
 
 @dataclass(frozen=True)
@@ -21,10 +23,10 @@ class TenantContext:
 def get_tenant_context(
     organization_id: UUID,
     x_organization_id: Annotated[UUID, Header(alias="X-Organization-ID")],
-    x_user_id: Annotated[UUID, Header(alias="X-User-ID")],
+    principal: Annotated[HumanPrincipal, Depends(get_human_principal)],
     db: Session = Depends(get_db),
 ) -> TenantContext:
-    """Temporary development identity boundary, not a production authentication system."""
+    """Resolve active membership; this context grants no financial authority."""
 
     if x_organization_id != organization_id:
         raise HTTPException(
@@ -32,16 +34,16 @@ def get_tenant_context(
             detail="Organization context does not match the requested organization.",
         )
 
-    user = db.scalar(
-        select(User).where(
-            User.id == x_user_id,
-            User.organization_id == organization_id,
+    membership = db.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.user_id == principal.user_id,
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.status == MembershipStatus.ACTIVE,
         )
     )
-    if user is None:
+    if membership is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User is not authorized for the requested organization.",
         )
-    return TenantContext(organization_id=organization_id, user_id=user.id)
-
+    return TenantContext(organization_id=organization_id, user_id=principal.user_id)

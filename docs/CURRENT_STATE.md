@@ -156,19 +156,15 @@ It does not imply production database security, transaction architecture or migr
 
 PostgreSQL Runtime Privileges
 
-Status: BROKEN / CURRENT OPERATIONAL ISSUE
+Status: PARTIAL / LOCAL DEVELOPMENT OPERATIONAL
 
-The project has encountered runtime PostgreSQL errors including:
+The project previously encountered runtime PostgreSQL permission errors on tables including users, vendors and invoices.
 
-permission denied for table users
-permission denied for table vendors
-permission denied for table invoices
+During M0.3, the local application role `ap_employee_user` was granted the table, sequence and schema-usage privileges required for the existing application, and the relevant default privileges for objects created by `postgres` were configured. The immediate runtime privilege blocker was therefore resolved for local development.
 
-The schema exists, but the application database role has not consistently possessed the required privileges.
+During M1.1 migration validation, additional local migration authority was required: `CREATE` on schema `public` and `REFERENCES` on the existing `users` and `organizations` tables. These grants allowed the real Alembic migration path to reach `0008_identity_membership` without stamping or manually creating the M1.1 production tables.
 
-This must be fixed through deliberate database-role/privilege management rather than repeated ad-hoc manual grants.
-
-It should not derail target architecture work, but it must be resolved before reliable development/testing continues.
+This local privilege configuration is not the intended production security model. A dedicated migration role and a more restricted runtime application role have not yet been implemented. Production database-role separation, least privilege, RLS and PostgreSQL-backed tenant-isolation/security validation remain required work.
 
 7. Authentication
 
@@ -1600,7 +1596,7 @@ The current known high-priority defects include:
 
 14. transaction/recovery/idempotency/concurrency strategy is insufficient
 
-15. PostgreSQL runtime privilege configuration is currently unreliable
+15. PostgreSQL migration/runtime role separation and production least-privilege configuration remain incomplete
 
 This list is not necessarily exhaustive.
 
@@ -1955,3 +1951,19 @@ This does not resolve the larger prototype limitations already documented above.
 The next challenge is:
 
 Transform the stabilized prototype into the locked Final V1 architecture milestone by milestone, beginning with identity, tenancy and authority, without carrying forward unsafe prototype assumptions or mistaking foundation code for completed product capability.
+
+123. M1.1 — Human Identity and Organization Membership Foundation
+
+### M1.1 local migration status
+
+The M1.1 migration `0008_identity_membership` has been successfully applied to the primary local development PostgreSQL database `ap_employee`.
+
+Verified locally:
+
+- Alembic executed the real migration path `0007_orm_schema_alignment -> 0008_identity_membership`.
+- `alembic current` reports `0008_identity_membership (head)`.
+- The migration was not bypassed with `alembic stamp`, manual advancement of `alembic_version`, manual creation of the M1.1 production tables, or disabled constraints.
+- Local migration execution required `ap_employee_user` to have `CREATE` on schema `public` and `REFERENCES` on the existing `users` and `organizations` tables.
+- The current local setup therefore still gives the application database role migration-related authority that should not be treated as the production security design. Separation of migration and runtime database authority remains unresolved security work.
+- Successful migration proves that the primary local database reached the M1.1 schema revision; it does not prove production authentication, RBAC, RLS, PostgreSQL tenant isolation, or the final production database-role model.
+- The automated M1.1/backend test suite currently uses SQLite/temp-file testing plus PostgreSQL offline migration SQL rather than real PostgreSQL authorization/tenant-isolation tests.

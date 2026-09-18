@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     app_name: str = "AI Accounts Payable Employee"
     app_environment: str = "development"
+    development_auth_enabled: bool = False
     database_url: str = "postgresql+psycopg://localhost:5432/ap_employee"
     document_storage_root: Path = Path("data/documents")
     max_document_size_bytes: int = 20 * 1024 * 1024

@@ -31,6 +31,7 @@ from app.domain.enums import (
     ExceptionType,
     ExtractionStatus,
     InvoiceStatus,
+    MembershipStatus,
     PolicyStatus,
     PolicyType,
     TaskStatus,
@@ -113,6 +114,7 @@ class Organization(TimestampMixin, Base):
 
 
 class User(TimestampMixin, Base):
+    """Platform human; organization_id is retained only as a legacy association."""
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(
@@ -145,6 +147,43 @@ class User(TimestampMixin, Base):
             "email",
             unique=True,
         ),
+    )
+
+
+class OrganizationMembership(TimestampMixin, Base):
+    __tablename__ = "organization_memberships"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    status: Mapped[MembershipStatus] = mapped_column(
+        Enum(MembershipStatus, name="membership_status", native_enum=False,
+             create_constraint=True, length=20), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "organization_id", name="uq_memberships_user_organization"),
+    )
+
+
+class ExternalHumanIdentity(TimestampMixin, Base):
+    """Provider-neutral identity binding; email is never a linking key."""
+
+    __tablename__ = "external_human_identities"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    issuer: Mapped[str] = mapped_column(String(512), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject", name="uq_external_human_identity_issuer_subject"),
     )
 
 

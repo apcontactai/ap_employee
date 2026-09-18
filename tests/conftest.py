@@ -18,7 +18,9 @@ from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import FakeExtractionService
 from app.db.base import Base
 from app.db.session import get_db
-from app.domain.models import Organization, User
+from app.core.config import Settings, get_settings
+from app.domain.enums import MembershipStatus
+from app.domain.models import Organization, OrganizationMembership, User
 from app.main import app
 from app.storage.dependencies import get_document_storage
 from app.storage.local import LocalFilesystemDocumentStorage
@@ -82,6 +84,10 @@ def api_context(tmp_path: Path) -> ApiTestContext:
     )
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, app_environment="testing", database_url="sqlite+pysqlite://",
+        development_auth_enabled=True,
+    )
     app.dependency_overrides[get_document_storage] = lambda: storage
     app.dependency_overrides[get_extraction_service] = lambda: FakeExtractionService()
 
@@ -116,6 +122,13 @@ def seeded_tenant(api_context: ApiTestContext) -> SeededTenant:
             display_name="Two",
         )
         session.add_all([user_one, user_two])
+        session.flush()
+        session.add_all([
+            OrganizationMembership(user_id=user_one.id, organization_id=organization_one.id,
+                                   status=MembershipStatus.ACTIVE),
+            OrganizationMembership(user_id=user_two.id, organization_id=organization_two.id,
+                                   status=MembershipStatus.ACTIVE),
+        ])
         session.commit()
 
         return SeededTenant(

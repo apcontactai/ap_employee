@@ -53,6 +53,27 @@ def create_invoice(api_context, tenant, vendor_id: UUID, **overrides) -> UUID:
     return UUID(response.json()["id"])
 
 
+def attach_minimal_invoice_document(api_context, tenant, invoice_id: UUID) -> None:
+    db = api_context.session_factory()
+    try:
+        storage = LocalFilesystemDocumentStorage(
+            api_context.storage_root,
+            max_size_bytes=1024 * 1024,
+        )
+        attach_document(
+            db,
+            storage=storage,
+            organization_id=tenant.organization_one_id,
+            actor_user_id=tenant.user_one_id,
+            invoice_id=invoice_id,
+            original_filename="invoice.pdf",
+            content_type="application/pdf",
+            source=BytesIO(b"fake invoice document"),
+        )
+    finally:
+        db.close()
+
+
 def workflow_url(tenant, invoice_id: UUID, action: str) -> str:
     return (
         f"/api/v1/organizations/{tenant.organization_one_id}"
@@ -63,6 +84,7 @@ def workflow_url(tenant, invoice_id: UUID, action: str) -> str:
 def test_valid_workflow_sequence_and_audit_events(api_context, seeded_tenant):
     vendor_id = create_vendor(api_context, seeded_tenant)
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+    attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
     headers = seeded_tenant.headers_for_one()
 
     for action, expected in [
@@ -143,6 +165,7 @@ def test_tenant_isolation_for_workflow(api_context, seeded_tenant):
 def test_exception_and_restart_flow(api_context, seeded_tenant):
     vendor_id = create_vendor(api_context, seeded_tenant, name="Exception Workflow Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+    attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
     headers = seeded_tenant.headers_for_one()
 
     process = api_context.client.post(
@@ -168,6 +191,7 @@ def test_exception_and_restart_flow(api_context, seeded_tenant):
 def test_ready_for_approval_runs_deterministic_invoice_checks(api_context, seeded_tenant):
     vendor_id = create_vendor(api_context, seeded_tenant, name="Ready Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+    attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
     headers = seeded_tenant.headers_for_one()
 
     process = api_context.client.post(
@@ -190,6 +214,7 @@ def test_ready_for_approval_sends_invalid_invoice_to_review(api_context, seeded_
         vendor_id,
         currency=None,
     )
+    attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
     headers = seeded_tenant.headers_for_one()
 
     process = api_context.client.post(
@@ -310,6 +335,7 @@ def test_extraction_failure_moves_invoice_to_exception(api_context, seeded_tenan
 def test_approval_is_not_automatic(api_context, seeded_tenant):
     vendor_id = create_vendor(api_context, seeded_tenant, name="No Auto Approval Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+    attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
 
     response = api_context.client.post(
         workflow_url(seeded_tenant, invoice_id, "process"),

@@ -16,12 +16,27 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
 from app.db.base import Base
-from app.domain.enums import ExtractionStatus, InvoiceStatus
+from app.domain.enums import (
+    ActionStatus,
+    EmployeeStatus,
+    EmployeeType,
+    ExceptionSeverity,
+    ExceptionStatus,
+    ExceptionType,
+    ExtractionStatus,
+    InvoiceStatus,
+    PolicyStatus,
+    PolicyType,
+    TaskStatus,
+    WorkItemStatus,
+    WorkItemType,
+)
 
 
 class TimestampMixin:
@@ -74,6 +89,25 @@ class Organization(TimestampMixin, Base):
         back_populates="organization"
     )
     audit_events: Mapped[list[AuditEvent]] = relationship(
+        back_populates="organization"
+    )
+
+    employees: Mapped[list[Employee]] = relationship(
+        back_populates="organization"
+    )
+    work_items: Mapped[list[APWorkItem]] = relationship(
+        back_populates="organization"
+    )
+    tasks: Mapped[list[APTask]] = relationship(
+        back_populates="organization"
+    )
+    employee_actions: Mapped[list[EmployeeAction]] = relationship(
+        back_populates="organization"
+    )
+    exceptions: Mapped[list[APException]] = relationship(
+        back_populates="organization"
+    )
+    policies: Mapped[list[Policy]] = relationship(
         back_populates="organization"
     )
 
@@ -213,6 +247,12 @@ class Invoice(TimestampMixin, Base):
         back_populates="invoice"
     )
     reconciliations: Mapped[list[InvoiceReconciliation]] = relationship(
+        back_populates="invoice"
+    )
+    work_items: Mapped[list[APWorkItem]] = relationship(
+        back_populates="invoice"
+    )
+    exceptions: Mapped[list[APException]] = relationship(
         back_populates="invoice"
     )
 
@@ -364,6 +404,7 @@ class AuditEvent(Base):
         index=True,
     )
     event_metadata: Mapped[dict[str, object]] = mapped_column(
+        "metadata",
         JSON,
         nullable=False,
         default=dict,
@@ -511,5 +552,535 @@ class InvoiceReconciliation(Base):
             "invoice_id",
             "extraction_id",
             name="uq_invoice_reconciliations_org_invoice_extraction",
+        ),
+    )
+
+
+class Employee(TimestampMixin, Base):
+    __tablename__ = "employees"
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid4,
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+    employee_type: Mapped[EmployeeType] = mapped_column(
+        Enum(
+            EmployeeType,
+            name="employee_type",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+    )
+    status: Mapped[EmployeeStatus] = mapped_column(
+        Enum(
+            EmployeeStatus,
+            name="employee_status",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=EmployeeStatus.ACTIVE,
+    )
+    configuration: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="employees"
+    )
+    work_items: Mapped[list[APWorkItem]] = relationship(
+        back_populates="employee"
+    )
+    tasks: Mapped[list[APTask]] = relationship(
+        back_populates="employee"
+    )
+    actions: Mapped[list[EmployeeAction]] = relationship(
+        back_populates="employee"
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_employees_organization_type",
+            "organization_id",
+            "employee_type",
+        ),
+    )
+
+
+class APWorkItem(TimestampMixin, Base):
+    __tablename__ = "ap_work_items"
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid4,
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    employee_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("employees.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    invoice_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("invoices.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    work_type: Mapped[WorkItemType] = mapped_column(
+        Enum(
+            WorkItemType,
+            name="work_item_type",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+    )
+    status: Mapped[WorkItemStatus] = mapped_column(
+        Enum(
+            WorkItemStatus,
+            name="work_item_status",
+            native_enum=False,
+            length=100,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=WorkItemStatus.NEW,
+    )
+    priority: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=100,
+    )
+    source_type: Mapped[str | None] = mapped_column(
+        String(100)
+    )
+    source_reference: Mapped[str | None] = mapped_column(
+        String(512)
+    )
+    assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    waiting_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    next_action_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="work_items"
+    )
+    employee: Mapped[Employee] = relationship(
+        back_populates="work_items"
+    )
+    invoice: Mapped[Invoice | None] = relationship(
+        back_populates="work_items"
+    )
+    tasks: Mapped[list[APTask]] = relationship(
+        back_populates="work_item"
+    )
+    actions: Mapped[list[EmployeeAction]] = relationship(
+        back_populates="work_item"
+    )
+    exceptions: Mapped[list[APException]] = relationship(
+        back_populates="work_item"
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_ap_work_items_org_status_priority",
+            "organization_id",
+            "status",
+            "priority",
+        ),
+        Index(
+            "ix_ap_work_items_employee_status",
+            "employee_id",
+            "status",
+        ),
+    )
+
+
+class APTask(TimestampMixin, Base):
+    __tablename__ = "ap_tasks"
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid4,
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    work_item_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("ap_work_items.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    employee_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("employees.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    task_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+    status: Mapped[TaskStatus] = mapped_column(
+        Enum(
+            TaskStatus,
+            name="task_status",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=TaskStatus.PENDING,
+    )
+    priority: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=100,
+    )
+    description: Mapped[str | None] = mapped_column(
+        String(2000)
+    )
+    input_data: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    result_data: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    assigned_to_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="tasks"
+    )
+    work_item: Mapped[APWorkItem] = relationship(
+        back_populates="tasks"
+    )
+    employee: Mapped[Employee] = relationship(
+        back_populates="tasks"
+    )
+
+
+class EmployeeAction(TimestampMixin, Base):
+    __tablename__ = "employee_actions"
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid4,
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    employee_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("employees.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    work_item_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("ap_work_items.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    task_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("ap_tasks.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    action_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+    status: Mapped[ActionStatus] = mapped_column(
+        Enum(
+            ActionStatus,
+            name="action_status",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=ActionStatus.PENDING,
+    )
+    input_data: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    output_data: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    policy_evaluation: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    permission_evaluation: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    error_message: Mapped[str | None] = mapped_column(
+        String(2000)
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="employee_actions"
+    )
+    employee: Mapped[Employee] = relationship(
+        back_populates="actions"
+    )
+    work_item: Mapped[APWorkItem] = relationship(
+        back_populates="actions"
+    )
+
+
+class APException(TimestampMixin, Base):
+    __tablename__ = "ap_exceptions"
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid4,
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    work_item_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("ap_work_items.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    invoice_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("invoices.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    exception_type: Mapped[ExceptionType] = mapped_column(
+        Enum(
+            ExceptionType,
+            name="exception_type",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+    )
+    severity: Mapped[ExceptionSeverity] = mapped_column(
+        Enum(
+            ExceptionSeverity,
+            name="exception_severity",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=ExceptionSeverity.MEDIUM,
+    )
+    status: Mapped[ExceptionStatus] = mapped_column(
+        Enum(
+            ExceptionStatus,
+            name="exception_status",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=ExceptionStatus.OPEN,
+    )
+    detected_by: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+    description: Mapped[str] = mapped_column(
+        String(4000),
+        nullable=False,
+    )
+    evidence: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    recommended_action: Mapped[str | None] = mapped_column(
+        String(4000)
+    )
+    assigned_to_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    resolution: Mapped[str | None] = mapped_column(
+        String(4000)
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="exceptions"
+    )
+    work_item: Mapped[APWorkItem] = relationship(
+        back_populates="exceptions"
+    )
+    invoice: Mapped[Invoice | None] = relationship(
+        back_populates="exceptions"
+    )
+
+
+class Policy(TimestampMixin, Base):
+    __tablename__ = "policies"
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid4,
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    policy_type: Mapped[PolicyType] = mapped_column(
+        Enum(
+            PolicyType,
+            name="policy_type",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+    )
+    status: Mapped[PolicyStatus] = mapped_column(
+        Enum(
+            PolicyStatus,
+            name="policy_status",
+            native_enum=False,
+            length=50,
+            create_constraint=False,
+        ),
+        nullable=False,
+        default=PolicyStatus.DRAFT,
+    )
+    rules: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="policies"
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_policies_organization_type_status",
+            "organization_id",
+            "policy_type",
+            "status",
         ),
     )

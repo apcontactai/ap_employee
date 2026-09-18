@@ -1,0 +1,1957 @@
+AI Accounts Payable Employee — Current Implementation State
+
+Status: Authoritative Current-State Register
+Snapshot date: September 2026
+Product: AI Accounts Payable Employee
+Target: Final V1 — December 2026
+Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
+
+1. Purpose of This Document
+
+This document answers:
+
+What actually exists today?
+
+It does not define the desired product.
+
+Use:
+
+FINAL_V1_PRODUCT_SPEC.md
+
+for WHAT Final V1 must become.
+
+Use:
+
+ARCHITECTURE.md
+
+for HOW Final V1 is intended to work.
+
+Use:
+
+SECURITY_AND_AUTHORITY.md
+
+for WHO/WHAT may do what and under which controls.
+
+Use this document for:
+
+DONE
+PARTIAL
+BROKEN
+MISSING
+CURRENT BLOCKERS
+KNOWN DEBT
+NEXT IMPLEMENTATION PRIORITY
+2. Source-of-Truth Hierarchy
+
+When determining current implementation status:
+
+actual current source code;
+database schema and Alembic migrations;
+tests as evidence of verification;
+frontend/backend wiring;
+documentation.
+
+Existing documentation may be stale.
+
+A model, enum, route, test, interface, comment or placeholder does not prove that a capability is implemented end-to-end.
+
+3. Status Definitions
+DONE
+
+Implemented end-to-end for its current intended scope and not known to be materially broken.
+
+PARTIAL
+
+Meaningful implementation exists, but important behavior, integration, safety, depth or verification is incomplete.
+
+BROKEN
+
+Implementation exists but contains a confirmed defect, unsafe behavior, contradictory architecture, unreachable path or other issue preventing it from being trusted.
+
+MISSING
+
+Required capability is not meaningfully implemented.
+
+MUST BUILD
+
+Required for Final V1.
+
+CAN WAIT
+
+Useful but legitimately outside the locked Final V1 or unnecessary for current implementation milestones.
+
+4. Current Overall Assessment
+
+The repository is a prototype/foundation, not yet a production AI Accounts Payable Employee.
+
+Important foundations already exist:
+
+FastAPI backend;
+PostgreSQL/SQLAlchemy/Alembic structure;
+organization-scoped domain objects;
+invoices;
+vendors;
+document attachment;
+AI extraction;
+deterministic invoice validation;
+stored-invoice/extraction reconciliation;
+invoice workflow;
+audit-event infrastructure;
+Employee/WorkItem/Task/Action concepts;
+deterministic action registry;
+exception concepts;
+policy models;
+frontend foundation.
+
+However, Final V1 requires a major architectural evolution.
+
+The current implementation should not be thrown away blindly, but it should also not constrain Final V1 to the prototype's current workflow.
+
+5. Current Final V1 Completion Estimate
+
+The repository audit estimated the current implementation at approximately:
+
+~14% of the locked Final V1 target
+
+This is a weighted product estimate, not a file-count estimate.
+
+It reflects that some useful foundations exist while most deep AP automation, production security, compliance, matching, reliable autonomy, integrations and production UI remain incomplete or absent.
+
+Therefore approximately:
+
+~86% of the Final V1 capability remains to be built, integrated, hardened or replaced.
+
+This percentage is directional and should be updated after major implementation milestones.
+
+6. Backend Foundation
+FastAPI Application
+
+Status: PARTIAL
+
+Current backend uses FastAPI and exposes routers including:
+
+health;
+vendors;
+invoices.
+
+The application foundation is useful.
+
+However, Final V1 requires many additional production domain APIs/read models and background workflows.
+
+Database Session Infrastructure
+
+Status: DONE — basic foundation
+
+Current implementation provides:
+
+SQLAlchemy engine;
+PostgreSQL configuration;
+session factory;
+session cleanup;
+pool pre-ping.
+
+This is adequate as a basic persistence foundation.
+
+It does not imply production database security, transaction architecture or migration correctness is complete.
+
+PostgreSQL Runtime Privileges
+
+Status: BROKEN / CURRENT OPERATIONAL ISSUE
+
+The project has encountered runtime PostgreSQL errors including:
+
+permission denied for table users
+permission denied for table vendors
+permission denied for table invoices
+
+The schema exists, but the application database role has not consistently possessed the required privileges.
+
+This must be fixed through deliberate database-role/privilege management rather than repeated ad-hoc manual grants.
+
+It should not derail target architecture work, but it must be resolved before reliable development/testing continues.
+
+7. Authentication
+
+Status: MISSING for production
+
+Current API identity uses development-style request headers and tenant context.
+
+This is not production authentication.
+
+Final V1 requires:
+
+real authenticated identity;
+secure session/token architecture;
+server-derived identity;
+production identity provider/OIDC-compatible architecture.
+
+MUST BUILD.
+
+8. Tenant Context
+
+Status: PARTIAL
+
+Current API dependency verifies:
+
+path organization;
+organization header;
+user;
+user's organization relationship.
+
+This is useful development tenant-scoping behavior.
+
+However:
+
+identity itself is not securely authenticated;
+production RBAC is absent;
+legal-entity scope is absent;
+RLS is absent/unverified;
+cross-tenant database integrity requires strengthening;
+comprehensive cross-tenant security tests are required.
+
+MUST BUILD further.
+
+9. Authorization / RBAC
+
+Status: MISSING
+
+No production-grade role/permission system currently protects business actions.
+
+The application does not yet provide the locked Final V1 model for:
+
+roles;
+permissions;
+approval limits;
+legal-entity scope;
+delegation;
+segregation of duties;
+Employee capabilities.
+
+MUST BUILD.
+
+10. Organization
+
+Status: PARTIAL
+
+Organization domain structure exists.
+
+Relationships exist across multiple AP objects.
+
+Final V1 still requires:
+
+legal entities;
+registrations;
+production tenant/security model;
+onboarding/configuration.
+11. Legal Entity / Registration
+
+Status: MISSING
+
+The target architecture must support an organization containing relevant legal entities and registrations.
+
+This is required for serious GST/compliance and multi-entity AP behavior.
+
+MUST BUILD.
+
+12. Users
+
+Status: PARTIAL
+
+User persistence exists with organization relationship and email/display name.
+
+Production identity, memberships, roles, permissions, delegation and authority are not implemented.
+
+13. Vendors — Basic CRUD
+
+Status: PARTIAL
+
+Current API supports:
+
+vendor creation;
+vendor listing;
+vendor retrieval;
+organization scoping;
+duplicate-name conflict handling.
+
+This is a useful basic foundation.
+
+It is not the Final V1 Vendor Intelligence subsystem.
+
+14. Vendor Intelligence
+
+Status: MISSING / EARLY FOUNDATION ONLY
+
+Final V1 still requires meaningful support for:
+
+legal identity;
+GSTIN/registration structure;
+PAN context where appropriate;
+contacts;
+payment terms;
+MSME/MSE status/evidence;
+trusted identifiers;
+vendor matching;
+onboarding;
+historical intelligence;
+risk indicators.
+
+MUST BUILD.
+
+15. Trusted Vendor Bank Accounts
+
+Status: MISSING
+
+Current system does not implement the locked trusted-bank architecture.
+
+Required:
+
+trusted bank records;
+restricted access;
+version/history;
+bank-change requests;
+independent verification;
+payment hold;
+authorized human decision.
+
+MUST BUILD.
+
+16. Invoice Persistence
+
+Status: PARTIAL
+
+Current Invoice model stores information including:
+
+organization;
+vendor;
+invoice number;
+invoice date;
+currency;
+subtotal;
+tax;
+total;
+status.
+
+Useful basic invoice identity/facts exist.
+
+However, financial facts are currently mutable on the invoice record rather than using the locked immutable InvoiceVersion architecture.
+
+17. Immutable Invoice Versions
+
+Status: MISSING
+
+The target architecture requires:
+
+Invoice
+→ InvoiceVersion
+→ InvoiceLineVersion
+
+Human corrections must create new authoritative versions rather than silently rewriting historical facts.
+
+MUST BUILD.
+
+18. Invoice Line Items
+
+Status: MISSING / NOT ADEQUATE FOR FINAL V1
+
+Current core invoice model is header-oriented.
+
+Final V1 requires authoritative line-level data for meaningful:
+
+PO matching;
+GRN matching;
+GST;
+TDS context;
+accounting;
+reconciliation.
+
+MUST BUILD.
+
+19. Invoice Status Machine
+
+Status: PARTIAL / LEGACY
+
+Current centralized transitions include:
+
+RECEIVED
+PROCESSING
+NEEDS_REVIEW
+READY_FOR_APPROVAL
+APPROVED
+COMPLETED
+EXCEPTION
+
+plus legacy:
+
+VALIDATION_REQUIRED
+VALIDATED
+
+Central transition enforcement is a useful foundation.
+
+However, this state machine is not the locked Final V1 lifecycle architecture.
+
+Legacy and newer states coexist.
+
+Must be migrated deliberately rather than endlessly expanded.
+
+20. Invoice Workflow
+
+Status: PARTIAL / BROKEN
+
+Current workflow supports operations such as:
+
+processing;
+review;
+readiness for approval;
+approval;
+completion;
+exception;
+restart.
+
+Confirmed problems include:
+
+current /workflow/process behavior does not fulfill the implied full processing contract;
+valid extraction may leave the invoice in PROCESSING;
+legacy/new workflow semantics coexist;
+workflow logic and Employee runtime are not coherently unified;
+consequential transitions lack Final V1 authorization architecture.
+
+This path should not be patched indefinitely.
+
+It must migrate toward the target lifecycle/runtime architecture.
+
+21. Document Attachment
+
+Status: PARTIAL
+
+Current implementation supports attaching invoice documents and persisting document metadata.
+
+It also attempts storage cleanup if DB persistence fails.
+
+Useful foundation.
+
+Final V1 still requires:
+
+production object storage;
+immutable document identity;
+cryptographic hashes;
+upload security;
+malware/security scanning;
+evidence relationships;
+document classification;
+multi-document intake;
+secure access.
+22. Production Document Storage
+
+Status: MISSING
+
+Current local storage architecture is not suitable for production financial documents.
+
+MUST BUILD.
+
+23. AP Email Intake
+
+Status: MISSING
+
+Final V1 requires practical email-based invoice intake.
+
+Required future behavior includes:
+
+connected/forwarded AP inbox;
+message/thread identity;
+attachment ingestion;
+idempotency;
+sender metadata;
+reply/communication linkage.
+
+MUST BUILD.
+
+24. API Intake
+
+Status: PARTIAL
+
+Basic invoice APIs exist.
+
+A production authenticated/idempotent external intake architecture is not complete.
+
+25. Document Classification
+
+Status: MISSING / NOT ESTABLISHED
+
+The system does not yet provide the required robust classification of:
+
+invoice;
+supporting document;
+non-invoice;
+credit/debit document where supported;
+combined submissions.
+
+MUST BUILD.
+
+26. AI Extraction
+
+Status: PARTIAL
+
+Current extraction service:
+
+loads tenant-scoped documents;
+creates extraction records;
+calls an AI extraction service;
+validates candidate fields;
+records provider/model information;
+stores extracted data;
+retains error information;
+avoids directly mutating authoritative invoice fields.
+
+This last property is an important architecture invariant worth preserving.
+
+27. AI Extraction Trust Boundary
+
+Status: DONE as a useful current principle / PARTIAL as full architecture
+
+Current AI output is stored separately from the authoritative invoice.
+
+This is correct.
+
+However, the Final V1 promotion/version/evidence architecture does not yet exist.
+
+28. Extraction Evidence
+
+Status: PARTIAL / INSUFFICIENT
+
+Current extraction stores structured data and metadata.
+
+Final V1 requires much richer per-field evidence:
+
+raw value;
+normalized value;
+confidence;
+page;
+evidence/source;
+coordinates where possible;
+model/provider;
+extraction version.
+
+MUST BUILD.
+
+29. Line-Level Extraction
+
+Status: MISSING / INSUFFICIENT
+
+Final V1 requires robust line-item extraction.
+
+MUST BUILD.
+
+30. Extraction Recovery
+
+Status: PARTIAL / MISSING MAJOR BEHAVIOR
+
+Current invalid extraction can move an invoice toward human review.
+
+However, Final V1 requires deliberate recovery:
+
+primary extraction
+→ retry/alternate strategy
+→ normalization
+→ trusted cross-reference
+→ request information
+→ human review
+
+Temporary provider failure, business ambiguity and unsupported input need separate treatment.
+
+MUST BUILD.
+
+31. Confirmed Extraction State Bug
+
+Status: BROKEN
+
+A completed extraction can later be relabeled FAILED if a downstream operation such as moving the invoice to review fails.
+
+This violates the invariant:
+
+A completed extraction attempt remains a completed extraction attempt.
+
+Downstream workflow failure must be represented separately.
+
+MUST FIX during extraction/runtime redesign.
+
+32. Deterministic Invoice Validation
+
+Status: PARTIAL
+
+Current deterministic validation infrastructure exists and is persisted.
+
+It provides useful separation from AI extraction.
+
+However:
+
+exact validation depth remains limited relative to Final V1;
+multiple validation paths exist;
+version binding does not exist;
+corrections can leave historical validation stale;
+validation result integration with Employee runtime is inconsistent.
+33. Human Review / Correction
+
+Status: PARTIAL
+
+Current invoice review/correction behavior exists.
+
+However, it mutates current invoice data rather than creating immutable authoritative versions.
+
+Dependent results are not robustly invalidated/recomputed.
+
+This must be replaced by the version-aware correction architecture.
+
+34. Current Reconciliation
+
+Status: PARTIAL
+
+Current reconciliation compares stored invoice data against AI-extracted data.
+
+It can identify:
+
+match
+difference
+incomplete
+
+This is useful as:
+
+Document/Extraction ↔ Invoice reconciliation
+
+It is not the full Final V1 reconciliation subsystem.
+
+35. PO Matching
+
+Status: MISSING
+
+No production Final V1 2-way PO matching engine is implemented.
+
+MUST BUILD.
+
+36. GRN / Receipt Matching
+
+Status: MISSING
+
+No production Final V1 3-way matching architecture is implemented.
+
+MUST BUILD.
+
+37. Purchase Order Domain
+
+Status: MISSING
+
+Required:
+
+PurchaseOrder;
+POLine;
+revisions;
+source/integration;
+tenant/legal-entity relationship.
+
+MUST BUILD.
+
+38. Receipt / GRN Domain
+
+Status: MISSING
+
+Required:
+
+Receipt/GRN;
+receipt lines;
+partial receipts;
+multiple receipts;
+source/integration.
+
+MUST BUILD.
+
+39. Partial PO / Partial GRN / Partial Invoice Handling
+
+Status: MISSING
+
+Final V1 must not assume one PO = one GRN = one invoice.
+
+MUST BUILD.
+
+40. Matching Tolerances
+
+Status: MISSING
+
+Final V1 requires configurable/versioned:
+
+price tolerance;
+quantity tolerance;
+tax tolerance;
+rounding tolerance;
+monetary tolerance;
+freight/charge tolerance.
+
+MUST BUILD.
+
+41. PO / Non-PO Classification
+
+Status: MISSING
+
+Required controlled classification:
+
+PO
+NON_PO
+AMBIGUOUS
+
+MUST BUILD.
+
+42. Non-PO Workflow
+
+Status: MISSING
+
+Final V1 requires meaningful processing of valid non-PO invoices rather than treating them as generic exceptions.
+
+MUST BUILD.
+
+43. Contracts
+
+Status: MISSING
+
+No meaningful Final V1 contract/version/matching subsystem exists.
+
+MUST BUILD where required by supported V1 workflows.
+
+44. Duplicate Detection
+
+Status: PARTIAL
+
+The Employee action layer contains a deterministic duplicate-check action.
+
+This is useful foundation.
+
+Final V1 requires broader signals including:
+
+document hash;
+vendor + invoice number;
+GSTIN + invoice number;
+IRN;
+amount/date/vendor;
+PO/amount;
+near duplicate;
+cross-channel duplicate.
+
+It also requires evidence and graded outcomes.
+
+45. Policy Model
+
+Status: PARTIAL FOUNDATION
+
+Current Policy persistence and policy enums exist.
+
+This does not mean policies are enforced.
+
+Final V1 requires immutable/effective-dated policy versions and actual evaluation.
+
+46. Policy Enforcement
+
+Status: MISSING / SECURITY-CRITICAL
+
+Current EmployeeAction contains fields for policy/permission evaluation.
+
+However, the action executor does not actually enforce policy/permission gates before executing handlers.
+
+This is a major gap.
+
+MUST BUILD before consequential Employee actions.
+
+47. Compliance Rule Architecture
+
+Status: MISSING
+
+The required:
+
+ComplianceRule
+→ ComplianceRuleVersion
+→ RuleEvaluation
+
+architecture does not currently exist.
+
+MUST BUILD.
+
+48. GST Engine
+
+Status: MISSING for Final V1
+
+Current enums/models mentioning GST do not constitute a GST engine.
+
+Required Final V1 functionality includes supported:
+
+GST identity controls;
+deterministic tax arithmetic;
+CGST/SGST/IGST logic;
+invoice controls;
+mismatch handling;
+effective-dated rules.
+
+MUST BUILD.
+
+49. GSTR-2B / IMS / ITC Reconciliation
+
+Status: MISSING
+
+No meaningful Final V1 subsystem exists.
+
+MUST BUILD.
+
+50. E-Invoice Controls
+
+Status: MISSING
+
+No production effective-dated e-invoice applicability/validation subsystem exists.
+
+MUST BUILD.
+
+51. TDS Engine
+
+Status: MISSING
+
+No production deterministic/effective-dated TDS engine exists.
+
+MUST BUILD.
+
+52. MSME/MSE Engine
+
+Status: MISSING
+
+No production MSE status/deadline/exposure subsystem exists.
+
+MUST BUILD.
+
+53. Fraud / Anomaly Detection
+
+Status: MISSING / EARLY SIGNALS ONLY
+
+Duplicate checking is one risk control, but the Final V1 anomaly subsystem does not exist.
+
+Required signals include supported combinations of:
+
+bank change;
+unusual vendor/amount;
+threshold behavior;
+identity mismatch;
+unusual payment terms;
+historical deviations;
+PO/invoice inconsistencies.
+
+MUST BUILD.
+
+54. Employee Persistence
+
+Status: DONE as foundation
+
+Current Employee model exists and supports:
+
+organization;
+Employee type;
+status;
+configuration.
+
+This is a useful architectural foundation.
+
+It is not evidence that the full AI Employee runtime is complete.
+
+55. APWorkItem
+
+Status: PARTIAL
+
+Work items exist and can be associated with an AP Employee and invoice.
+
+Useful foundation.
+
+The current work-state architecture must be redesigned to match the locked architecture.
+
+56. APTask
+
+Status: PARTIAL / BROKEN FAILURE PATH
+
+Tasks exist and support basic start/complete behavior.
+
+Confirmed defect:
+
+When an Employee action fails, the associated task can remain stuck in WORKING.
+
+This creates orphaned operational state.
+
+MUST FIX during runtime redesign.
+
+57. EmployeeAction
+
+Status: PARTIAL
+
+Employee actions provide an important controlled-action foundation.
+
+Current implementation supports:
+
+action persistence;
+pending/running/completed/failed/blocked states;
+registered handlers;
+input/output;
+audit;
+policy/permission evaluation fields.
+
+However, actual policy/permission enforcement is missing.
+
+58. Registered Action Allowlist
+
+Status: DONE as architectural foundation
+
+The current action system uses a controlled handler registry rather than allowing arbitrary AI execution.
+
+This is a strong design direction and should be retained.
+
+Current handlers are very limited.
+
+59. Current Action Handlers
+
+Status: PARTIAL
+
+Current handlers include:
+
+INITIAL_INVOICE_PROCESSING
+CHECK_DUPLICATE
+VALIDATE_INVOICE
+
+This is proof/foundation behavior, not the Final V1 action catalog.
+
+60. INITIAL_INVOICE_PROCESSING
+
+Status: BROKEN / UNREACHABLE IN NORMAL FLOW
+
+The current runner transitions a NEW work item to WORKING before planner execution.
+
+Planner ordering means the INITIAL_INVOICE_PROCESSING action is effectively unreachable during normal execution.
+
+The handler itself is largely scaffold/proof behavior.
+
+This should not be preserved merely for compatibility.
+
+61. INVESTIGATE_EXCEPTION
+
+Status: BROKEN
+
+The planner can propose:
+
+INVESTIGATE_EXCEPTION
+
+but no corresponding registered action handler exists.
+
+Therefore the planner can deliberately select an action guaranteed to fail.
+
+MUST FIX through runtime redesign.
+
+62. Employee Planner
+
+Status: PARTIAL / BROKEN
+
+Current planner is deterministic and intentionally bounded, which is a useful direction.
+
+However, confirmed issues include:
+
+missing handler for planned exception investigation;
+unreachable initial processing path;
+historical completed actions treated as permanently satisfied;
+active/orphaned tasks not sufficiently incorporated;
+version/revision awareness absent.
+
+Final V1 should retain deterministic workflow-first planning while redesigning these behaviors.
+
+63. Historical Action Staleness
+
+Status: BROKEN
+
+Current planner can treat:
+
+VALIDATE_INVOICE completed once
+
+as meaning:
+
+invoice never needs validation again
+
+even after human correction.
+
+This violates the Final V1 version/fingerprint architecture.
+
+MUST FIX.
+
+64. Employee Decisioning
+
+Status: PARTIAL / BROKEN
+
+Current result interpretation exists for duplicate and validation actions.
+
+Useful foundation.
+
+Confirmed defects remain.
+
+65. Validation Exception Type Bug
+
+Status: BROKEN
+
+Current validation-failure decisioning searches for an unresolved:
+
+ExceptionType.VENDOR
+
+but creates:
+
+ExceptionType.SYSTEM
+
+when absent.
+
+Repeated validation failures can therefore create duplicate SYSTEM exceptions.
+
+MUST FIX.
+
+66. Exception Decision State Bug
+
+Status: BROKEN
+
+Current decisioning can return:
+
+EXCEPTION
+continue_processing=False
+
+without coherently transitioning the WorkItem into an appropriate waiting/blocked/failure state.
+
+The WorkItem may remain WORKING.
+
+MUST FIX through authoritative runtime transitions.
+
+67. WorkItem Completion Audit Bug
+
+Status: BROKEN
+
+Current work-item completion audit metadata incorrectly hardcodes:
+
+previous_status = ACTIVE
+
+rather than the actual previous WorkItem status.
+
+This damages audit accuracy.
+
+MUST FIX.
+
+68. Employee / Invoice State Synchronization
+
+Status: BROKEN / ARCHITECTURAL CONFLICT
+
+The current repository contains two partially independent state systems:
+
+InvoiceStatus
+
+and:
+
+APWorkItem.status
+
+They can drift.
+
+Final architecture intentionally keeps invoice and work state separate, but requires explicit coordination and invariants.
+
+Current implementation does not provide that robust coordination.
+
+69. Employee Runtime Transaction Boundaries
+
+Status: PARTIAL / UNSAFE FOR FINAL V1
+
+One Employee step can span multiple independently committed operations.
+
+A crash can leave:
+
+task;
+action;
+work item;
+invoice;
+exception
+
+in inconsistent combinations.
+
+Final V1 requires deliberate transaction boundaries, durable jobs, recovery and idempotency.
+
+70. Exception Persistence
+
+Status: PARTIAL
+
+APException exists with:
+
+type;
+severity;
+status;
+evidence;
+recommendation;
+owner;
+resolution.
+
+Useful foundation.
+
+Final V1 requires richer recovery/escalation behavior and integration with authoritative work state.
+
+71. Approval Transition
+
+Status: BROKEN / SECURITY-CRITICAL
+
+Current invoice approval path allows any authenticated tenant user satisfying current tenant context to approve.
+
+There is no production:
+
+approval role;
+approval limit;
+approval matrix;
+SoD;
+delegation;
+policy-driven approval request.
+
+MUST REPLACE before real financial use.
+
+72. Approval Engine
+
+Status: MISSING
+
+Required:
+
+ApprovalRequest
+ApprovalStep
+ApprovalDecision
+OverrideDecision
+
+with version binding and policy routing.
+
+MUST BUILD.
+
+73. Segregation of Duties
+
+Status: MISSING
+
+No production SoD engine exists.
+
+MUST BUILD.
+
+74. Delegation
+
+Status: MISSING
+
+No production approval delegation architecture exists.
+
+MUST BUILD.
+
+75. Communication Engine
+
+Status: MISSING
+
+No Final V1 controlled communication subsystem exists.
+
+Required:
+
+draft;
+policy authorization;
+send;
+recipient validation;
+thread/history;
+responses;
+audit.
+
+MUST BUILD.
+
+76. Payment Prioritization
+
+Status: MISSING
+
+No Final V1 payment-priority/readiness engine exists.
+
+MUST BUILD.
+
+77. Payment Proposal
+
+Status: MISSING
+
+No production payment-proposal subsystem exists.
+
+Actual funds release remains outside autonomous V1 authority.
+
+MUST BUILD for Final V1 payment readiness.
+
+78. Accounting Handoff
+
+Status: MISSING
+
+No production canonical accounting handoff/posting architecture is implemented.
+
+MUST BUILD.
+
+79. ERP / Accounting Connector
+
+Status: MISSING
+
+No production-grade first accounting connector exists.
+
+Architecture remains provider-neutral until target/pilot customer needs determine the first connector.
+
+MUST BUILD at least one practical production path before launch.
+
+80. Integration Framework
+
+Status: MISSING / EARLY FOUNDATION ONLY
+
+No complete:
+
+IntegrationConnection
+IntegrationOperation
+InboundIntegrationEvent
+
+architecture exists.
+
+MUST BUILD.
+
+81. Durable Background Jobs
+
+Status: MISSING
+
+Current important work is too dependent on synchronous service/API execution.
+
+Final V1 requires PostgreSQL-backed durable jobs with:
+
+leases;
+retries;
+backoff;
+stale-job recovery;
+dead-letter handling;
+scheduling;
+observability.
+
+MUST BUILD early.
+
+82. Transactional Outbox
+
+Status: MISSING
+
+No authoritative outbox architecture exists.
+
+MUST BUILD where domain transaction → asynchronous work reliability requires it.
+
+83. Idempotency
+
+Status: MISSING / INSUFFICIENT
+
+Final V1 requires explicit idempotency for consequential/retryable operations.
+
+Examples:
+
+intake;
+extraction;
+email;
+approval;
+ERP posting;
+external callbacks;
+payment proposals.
+
+MUST BUILD.
+
+84. Concurrency Control
+
+Status: MISSING / INSUFFICIENT
+
+No comprehensive Final V1 row-version/locking/concurrency strategy exists.
+
+MUST BUILD.
+
+85. Row Versioning
+
+Status: MISSING
+
+Important mutable aggregates require version-aware mutation.
+
+MUST BUILD.
+
+86. Transaction Boundaries
+
+Status: PARTIAL / INCONSISTENT
+
+Current services frequently commit internally.
+
+Final architecture requires business use cases to define atomic transaction boundaries.
+
+MUST REFACTOR progressively.
+
+87. Audit Event Model
+
+Status: PARTIAL FOUNDATION
+
+AuditEvent exists.
+
+Multiple services emit audit events.
+
+This is valuable.
+
+However, Final V1 requires stronger:
+
+actor typing;
+causation/correlation;
+rule/policy versions;
+evidence references;
+append-only enforcement;
+accurate state history;
+security around audit mutation.
+88. Audit Accuracy
+
+Status: BROKEN in at least one confirmed path
+
+The WorkItem completion audit bug proves audit metadata cannot yet be assumed fully reliable.
+
+Audit should be treated as a critical subsystem during redesign.
+
+89. Append-Only Audit Protection
+
+Status: MISSING / NOT ESTABLISHED
+
+Final V1 requires stronger protection against normal mutation/deletion of historical audit evidence.
+
+MUST BUILD.
+
+90. Observability
+
+Status: MISSING / BASIC ONLY
+
+Production Final V1 still requires:
+
+structured logs;
+correlation IDs;
+worker health;
+queue health;
+integration health;
+AI-provider metrics;
+error monitoring;
+alerts.
+
+MUST BUILD.
+
+91. Frontend Foundation
+
+Status: PARTIAL / PROTOTYPE
+
+A Next.js/TypeScript/Tailwind frontend exists.
+
+Useful visual/application foundation may be reusable.
+
+However, the current frontend is not yet the Final V1 AP Command Center.
+
+92. Frontend Production Data Wiring
+
+Status: PARTIAL / BROKEN FOR FINAL PRODUCT
+
+The existing frontend contains prototype/mock/local-storage behavior rather than being fully driven by authenticated production backend read models.
+
+This must be replaced progressively.
+
+93. AP Command Center
+
+Status: MISSING
+
+Required Final V1 operational UI includes:
+
+Employee status;
+today's processing;
+attention queue;
+approval queue;
+exception queue;
+compliance risk;
+payment readiness;
+activity.
+
+MUST BUILD.
+
+94. Attention Queue
+
+Status: MISSING
+
+Final V1's primary human workflow:
+
+Needs your attention
+
+does not yet exist as a complete backend/frontend capability.
+
+MUST BUILD.
+
+95. Invoice Workspace
+
+Status: MISSING / CURRENT UI INSUFFICIENT
+
+Final V1 requires one integrated workspace showing:
+
+document;
+authoritative facts;
+extraction/evidence;
+matching;
+compliance;
+exceptions;
+approvals;
+communications;
+Employee activity;
+audit.
+
+MUST BUILD.
+
+96. Evidence UX
+
+Status: MISSING
+
+Field-to-document evidence interaction is not implemented.
+
+MUST BUILD where supported by extraction evidence.
+
+97. Employee Activity Feed
+
+Status: MISSING / AUDIT FOUNDATION ONLY
+
+Audit/action records provide some backend foundation.
+
+The Final V1 persisted operational activity feed/read model does not exist.
+
+MUST BUILD.
+
+98. Conversational AP Interface
+
+Status: MISSING
+
+No production grounded conversational interface exists for:
+
+explaining blocked invoices;
+querying AP work;
+explaining compliance/matches;
+requesting controlled actions.
+
+MUST BUILD for locked Final V1.
+
+99. Conversational Action Security
+
+Status: MISSING
+
+No chat-action → registered-action → policy/permission gate architecture is implemented.
+
+MUST BUILD before conversational actions.
+
+100. Tests
+
+Status: PARTIAL
+
+Tests exist and provide useful evidence.
+
+However, passing tests do not prove Final V1 readiness.
+
+Major required test areas remain:
+
+PostgreSQL-specific behavior;
+tenant isolation;
+RBAC;
+SoD;
+concurrency;
+idempotency;
+background recovery;
+immutable versioning;
+PO/GRN;
+GST;
+TDS;
+MSME;
+approvals;
+bank change;
+integration failures;
+end-to-end AP scenarios;
+frontend/backend production flows.
+101. Test Environment Fidelity
+
+Status: PARTIAL / INSUFFICIENT
+
+Behavior relying on PostgreSQL must be verified against PostgreSQL.
+
+SQLite-only success is not sufficient for:
+
+enums;
+RLS;
+locking;
+privileges;
+PostgreSQL constraints;
+concurrency;
+migrations.
+102. Documentation
+
+Status: MIXED
+
+Historical repository documentation is known to contain stale scope/architecture assumptions.
+
+In particular, older documents may describe a much smaller V1 that excluded capabilities now explicitly required.
+
+The new authoritative hierarchy is:
+
+docs/FINAL_V1_PRODUCT_SPEC.md
+docs/ARCHITECTURE.md
+docs/SECURITY_AND_AUTHORITY.md
+docs/CURRENT_STATE.md
+
+Older documentation must not override these files.
+
+103. Legacy Small-V1 Exclusions Are Superseded
+
+Old documentation may have excluded:
+
+PO matching;
+GRN matching;
+vendor creation/onboarding;
+accounting integration;
+payment-related preparation;
+communication;
+broader compliance.
+
+Those exclusions are no longer authoritative.
+
+The locked Final V1 specification governs current scope.
+
+104. Current Code Worth Retaining
+
+The following concepts/foundations are worth preserving and evolving:
+
+FastAPI
+PostgreSQL
+SQLAlchemy
+Alembic
+Next.js / TypeScript / Tailwind
+
+organization-scoped domain approach
+
+Invoice stable identity concept
+Vendor concept
+Document concept
+Extraction separate from invoice truth
+
+deterministic validation concept
+AuditEvent concept
+
+Employee
+WorkItem
+Task
+EmployeeAction
+APException
+Policy
+
+controlled action registry
+
+centralized transition concept
+
+Retain concepts selectively, not every current implementation detail.
+
+105. Current Code Requiring Major Refactor
+
+Major redesign/refactor is required for:
+
+Invoice mutable financial data
+Invoice status architecture
+Workflow service
+Employee runtime
+Planner
+Decisioning
+Action gating
+Human correction
+Validation versioning
+Audit semantics
+Transaction boundaries
+Frontend data model
+106. Current Code That Must Not Dictate Final Architecture
+
+Do not preserve behavior merely because it already exists.
+
+Examples:
+
+legacy VALIDATION_REQUIRED / VALIDATED states;
+current unrestricted tenant-member approval;
+synchronous long-running processing;
+historical action-type completion as permanent proof;
+mutable extraction outcome corruption;
+local production document storage;
+development identity headers;
+mock/localStorage frontend business state.
+107. Highest-Risk Confirmed Bugs
+
+The current known high-priority defects include:
+
+1. production authentication absent
+
+2. approval authorization unsafe
+
+3. policy/permission action gates not enforced
+
+4. invoice/work-item state systems can drift
+
+5. failed Employee actions can leave tasks WORKING
+
+6. completed extraction can later become FAILED due to downstream failure
+
+7. /workflow/process does not perform its implied full pipeline
+
+8. INVESTIGATE_EXCEPTION is planned without a handler
+
+9. INITIAL_INVOICE_PROCESSING is effectively unreachable
+
+10. historical completed actions block correct reprocessing after correction
+
+11. validation exception dedupe checks VENDOR but creates SYSTEM
+
+12. exception/stop decisions can leave WorkItem in WORKING
+
+13. work-item completion audit records incorrect previous status
+
+14. transaction/recovery/idempotency/concurrency strategy is insufficient
+
+15. PostgreSQL runtime privilege configuration is currently unreliable
+
+This list is not necessarily exhaustive.
+
+108. Major Missing Final V1 Capabilities
+
+Major missing systems include:
+
+production authentication
+RBAC
+segregation of duties
+
+legal entities / registrations
+
+immutable invoice versions
+invoice line versions
+field promotion
+input fingerprints
+
+production document storage
+document security
+email intake
+document classification
+rich extraction evidence
+line extraction
+extraction recovery
+
+vendor intelligence
+vendor onboarding
+trusted bank accounts
+bank-change protection
+
+PO domain
+GRN domain
+2-way matching
+3-way matching
+partial matching
+matching tolerances
+PO/non-PO processing
+contracts
+
+GST
+ITC / GSTR-2B / IMS
+e-invoice
+TDS
+MSME/MSE
+
+anomaly/risk engine
+
+versioned policy engine
+effective-dated compliance rules
+
+production Employee runtime
+action authorization gates
+version-aware planning
+recovery
+
+approval engine
+delegation
+SoD
+
+communication engine
+
+accounting handoff
+ERP connector
+
+payment readiness
+payment prioritization
+payment proposals
+
+durable jobs
+scheduler
+transactional outbox
+idempotency
+concurrency controls
+
+production audit integrity
+observability
+
+AP Command Center
+attention queue
+invoice workspace
+evidence UX
+activity feed
+conversational AP interface
+109. Critical Dependency Observation
+
+Many missing features depend on the same foundations.
+
+For example, we should not independently build:
+
+GST
+PO MATCHING
+APPROVALS
+TDS
+BANK CHANGE
+
+on top of the current mutable invoice/workflow architecture and later rebuild them again for InvoiceVersion/controlled actions.
+
+Therefore foundational architecture migration comes first.
+
+110. Immediate Architectural Blockers
+
+Before deep AP feature expansion, the highest-impact foundations are:
+
+1. reliable PostgreSQL development/runtime setup
+
+2. production-target identity / tenant / authority foundation
+
+3. authoritative versioned invoice/document/extraction model
+
+4. durable jobs + idempotency + transaction strategy
+
+5. controlled Employee runtime and action gate
+
+6. reliable audit foundation
+
+These unlock most later capabilities.
+
+111. What We Should NOT Do Next
+
+Do not next:
+
+add GST directly into the old Invoice model
+
+add 30 more InvoiceStatus values
+
+build every target table as empty scaffolding
+
+make the frontend look finished using mock data
+
+add unrestricted AI tool calling
+
+implement payment execution
+
+patch every legacy workflow bug before deciding whether the path survives
+
+hard-code one ERP throughout the domain
+
+hard-code current tax rules across random services
+112. Current Development Philosophy
+
+From this point forward:
+
+Build Final V1 through dependency-aware vertical slices against the locked product, architecture and security documents.
+
+Each meaningful slice should consider:
+
+DOMAIN
+DATABASE
+MIGRATION
+SERVICE
+ACTION/JOB
+API
+SECURITY
+AUDIT
+TESTS
+FRONTEND where appropriate
+113. Documentation Discipline
+
+After a milestone changes implementation reality, update this document.
+
+For example:
+
+MISSING → PARTIAL
+PARTIAL → DONE
+BROKEN → FIXED/DONE
+
+Do not mark a capability complete merely because Codex created code for it.
+
+Verification matters.
+
+114. Codex Operating Rule
+
+Before significant implementation tasks, Codex should be instructed to read:
+
+docs/FINAL_V1_PRODUCT_SPEC.md
+docs/ARCHITECTURE.md
+docs/SECURITY_AND_AUTHORITY.md
+docs/CURRENT_STATE.md
+docs/IMPLEMENTATION_ROADMAP.md
+
+once the roadmap exists.
+
+Codex should then receive one bounded implementation objective, not:
+
+Build the rest of the AI Employee.
+
+115. Code Change Rule
+
+For each implementation task:
+
+READ AUTHORITATIVE DOCS
+        ↓
+INSPECT RELEVANT CURRENT CODE
+        ↓
+STATE INTENDED CHANGE
+        ↓
+IMPLEMENT NARROW SLICE
+        ↓
+MIGRATIONS IF REQUIRED
+        ↓
+TEST
+        ↓
+REVIEW DIFF
+        ↓
+VERIFY INVARIANTS
+        ↓
+COMMIT
+        ↓
+UPDATE CURRENT_STATE
+116. Destructive Change Rule
+
+Do not:
+
+force reset;
+wipe database;
+delete historical evidence;
+rewrite migration history casually;
+discard working code without understanding dependencies;
+perform broad refactors unrelated to the current objective.
+
+Migration from prototype architecture must be deliberate.
+
+117. Product Quality Rule
+
+Final V1 should target:
+
+zero known Critical defects;
+zero known High security/financial-correctness defects;
+strong core scenario coverage;
+tested failure recovery;
+tested tenant isolation;
+tested authorization;
+reliable migrations;
+production observability;
+tested backups/restoration.
+
+“No bugs” cannot literally be guaranteed.
+
+The launch standard is:
+
+No known critical/high defects in the systems that protect money, tenant data, authority, compliance decisions and audit evidence, with strong testing and controlled failure behavior.
+
+118. Current Product Reality
+
+Today the repository is closer to:
+
+AP AUTOMATION PROTOTYPE
++
+AI EXTRACTION
++
+DETERMINISTIC VALIDATION
++
+EARLY EMPLOYEE RUNTIME
++
+EARLY FRONTEND
+
+than to the locked Final V1.
+
+That is acceptable.
+
+The prototype has already established useful concepts and revealed architectural problems early enough to fix them.
+
+119. Target Product Reality
+
+The target is:
+
+SECURE AP OPERATING SYSTEM
++
+CONTROLLED AI EMPLOYEE
++
+DETERMINISTIC FINANCIAL ENGINES
++
+INDIA COMPLIANCE
++
+PROCUREMENT MATCHING
++
+VENDOR INTELLIGENCE
++
+HUMAN AUTHORITY
++
+ACCOUNTING/PAYMENT READINESS
++
+RECOVERY
++
+AUDITABILITY
++
+COMMAND CENTER
+
+The remaining implementation plan must close that gap deliberately.
+
+120. Current Milestone
+
+Current milestone:
+
+M0 — REPOSITORY & DATABASE STABILIZATION
+
+Product definition is locked.
+
+Target architecture is defined.
+
+Security/authority model is defined.
+
+Current repository state has been audited.
+
+The dependency-aware implementation roadmap is defined.
+
+M0.1 through M0.5 have been completed:
+
+M0.1 established the exact Git working-tree, migration and repository state.
+
+M0.2 added repository hygiene protection for ZIP archives without deleting existing local snapshots.
+
+M0.3 repaired the local PostgreSQL runtime privileges required for the current application while preserving the future requirement for stricter migration/runtime role separation.
+
+M0.4 validated the migration chain against a disposable PostgreSQL database, aligned the current ORM/schema contract through migration 0007, and verified that the runtime role does not retain schema CREATE authority.
+
+M0.5 established the current backend test baseline at 37 passing tests and 0 failures. The existing suite is still primarily SQLite-based and does not constitute the production PostgreSQL, concurrency, security, compliance or end-to-end test coverage required by Final V1.
+
+The Employee/work-item runtime remains an early partial foundation. Its presence in the stabilized baseline does not mean its current behavior is accepted as the Final V1 runtime architecture.
+
+M0.6 — stabilized baseline documentation and Git checkpoint — is now in progress.
+
+121. Immediate Next Implementation Step
+
+Complete M0.6 by reviewing the stabilized working tree, committing the intended baseline and authoritative documentation, and pushing the verified checkpoint to the main Git branch.
+
+After M0 is closed, begin:
+
+M1 — IDENTITY, TENANCY & AUTHORITY FOUNDATION
+
+M1 must replace the prototype's spoofable development identity assumptions with the production authority foundation defined by:
+
+docs/ARCHITECTURE.md
+
+and:
+
+docs/SECURITY_AND_AUTHORITY.md
+
+Implementation must follow docs/IMPLEMENTATION_ROADMAP.md and must not treat prototype behavior as authoritative where it conflicts with the locked Final V1 documents.
+
+122. Final Current-State Statement
+
+The repository contains valuable early AP and AI Employee foundations, but it is not currently a production-ready AI Accounts Payable Employee.
+
+The Final V1 product definition, target architecture, security/authority model, current-state assessment and dependency-aware implementation roadmap are now established.
+
+Repository/database stabilization has validated the current migration path, corrected the immediate ORM/schema alignment issue, established safer local database privileges and restored a green 37-test backend baseline.
+
+This does not resolve the larger prototype limitations already documented above. Production identity/RBAC, strong tenant isolation, versioned financial records, durable execution, controlled authority, procurement matching, India compliance, exception recovery, approvals, integrations, payment readiness, production-grade frontend behavior and launch hardening remain future implementation work.
+
+The next challenge is:
+
+Transform the stabilized prototype into the locked Final V1 architecture milestone by milestone, beginning with identity, tenancy and authority, without carrying forward unsafe prototype assumptions or mistaking foundation code for completed product capability.

@@ -5,8 +5,9 @@ from tests.conftest import ApiTestContext, SeededTenant
 
 
 def test_vendor_creation_listing_retrieval_and_tenant_isolation(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "vendor.read")
+    grant_permissions(seeded_tenant.user_two_id, seeded_tenant.organization_two_id, "vendor.read")
     client = api_context.client
     organization_one = seeded_tenant.organization_one_id
     organization_two = seeded_tenant.organization_two_id

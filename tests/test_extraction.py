@@ -219,8 +219,8 @@ def test_extract_invoice_document_cannot_cross_organizations(
 
 def test_extraction_api_returns_completed_result(
     api_context,
-    seeded_tenant,
-):
+    seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.process", "document.read")
     db, invoice, document = _create_invoice_with_document(
         api_context,
         seeded_tenant,
@@ -250,8 +250,8 @@ def test_extraction_api_returns_completed_result(
 
 def test_extraction_api_returns_failed_result_when_provider_fails(
     api_context,
-    seeded_tenant,
-):
+    seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.process", "document.read")
     db, invoice, document = _create_invoice_with_document(
         api_context,
         seeded_tenant,
@@ -300,8 +300,8 @@ def test_extraction_api_returns_failed_result_when_provider_fails(
 
 def test_extraction_api_rejects_cross_organization_access(
     api_context,
-    seeded_tenant,
-):
+    seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_two_id, seeded_tenant.organization_two_id, "invoice.process", "document.read")
     db, invoice, document = _create_invoice_with_document(
         api_context,
         seeded_tenant,
@@ -319,8 +319,8 @@ def test_extraction_api_rejects_cross_organization_access(
 
 def test_extraction_api_rejects_document_from_different_invoice(
     api_context,
-    seeded_tenant,
-):
+    seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.process", "document.read")
     db, first_invoice, document = _create_invoice_with_document(
         api_context,
         seeded_tenant,

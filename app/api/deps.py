@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
@@ -12,12 +11,22 @@ from app.db.session import get_db
 from app.api.identity import HumanPrincipal, get_human_principal
 from app.domain.enums import MembershipStatus
 from app.domain.models import OrganizationMembership
+from app.services.authorization import (
+    AuthorizationDeniedError, TenantContext, require_permissions as authorize_permissions,
+)
 
 
-@dataclass(frozen=True)
-class TenantContext:
-    organization_id: UUID
-    user_id: UUID
+def require_permissions(*permissions: str):
+    def dependency(
+        tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+        db: Session = Depends(get_db),
+    ) -> TenantContext:
+        try:
+            authorize_permissions(db, tenant, permissions)
+        except AuthorizationDeniedError as error:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Operation is not authorized.") from error
+        return tenant
+    return dependency
 
 
 def get_tenant_context(

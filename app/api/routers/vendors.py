@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import TenantContext, get_tenant_context
+from app.api.deps import TenantContext, require_permissions
+from app.domain.permissions import PermissionCode as P
 from app.db.session import get_db
 from app.schemas.vendor import VendorCreate, VendorRead
 from app.services.errors import ResourceNotFoundError
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/organizations/{organization_id}/vendors", tags=["ven
 def create_vendor_endpoint(
     organization_id: UUID,
     payload: VendorCreate,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.VENDOR_CREATE))],
     db: Session = Depends(get_db),
 ) -> VendorRead:
     try:
@@ -40,7 +41,7 @@ def create_vendor_endpoint(
 @router.get("", response_model=list[VendorRead])
 def list_vendors_endpoint(
     organization_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.VENDOR_READ))],
     db: Session = Depends(get_db),
 ) -> list[VendorRead]:
     return list_vendors(db, organization_id=organization_id)
@@ -50,7 +51,7 @@ def list_vendors_endpoint(
 def get_vendor_endpoint(
     organization_id: UUID,
     vendor_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.VENDOR_READ))],
     db: Session = Depends(get_db),
 ) -> VendorRead:
     try:

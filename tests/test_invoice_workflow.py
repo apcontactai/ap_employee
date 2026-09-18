@@ -81,7 +81,8 @@ def workflow_url(tenant, invoice_id: UUID, action: str) -> str:
     )
 
 
-def test_valid_workflow_sequence_and_audit_events(api_context, seeded_tenant):
+def test_valid_workflow_sequence_and_audit_events(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create", "invoice.process", "document.read", "invoice.review", "approval.decide", "invoice.complete")
     vendor_id = create_vendor(api_context, seeded_tenant)
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
     attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
@@ -125,7 +126,8 @@ def test_valid_workflow_sequence_and_audit_events(api_context, seeded_tenant):
         db.close()
 
 
-def test_invalid_transitions_are_rejected(api_context, seeded_tenant):
+def test_invalid_transitions_are_rejected(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create", "approval.decide", "invoice.complete")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Invalid Transition Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
     headers = seeded_tenant.headers_for_one()
@@ -150,7 +152,9 @@ def test_invalid_transitions_are_rejected(api_context, seeded_tenant):
         db.close()
 
 
-def test_tenant_isolation_for_workflow(api_context, seeded_tenant):
+def test_tenant_isolation_for_workflow(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create")
+    grant_permissions(seeded_tenant.user_two_id, seeded_tenant.organization_two_id, "invoice.process", "document.read")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Tenant Isolation Workflow Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
 
@@ -162,7 +166,8 @@ def test_tenant_isolation_for_workflow(api_context, seeded_tenant):
     assert response.status_code == 404
 
 
-def test_exception_and_restart_flow(api_context, seeded_tenant):
+def test_exception_and_restart_flow(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create", "invoice.process", "document.read", "invoice.review")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Exception Workflow Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
     attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
@@ -188,7 +193,8 @@ def test_exception_and_restart_flow(api_context, seeded_tenant):
     assert restart.json()["status"] == "PROCESSING"
 
 
-def test_ready_for_approval_runs_deterministic_invoice_checks(api_context, seeded_tenant):
+def test_ready_for_approval_runs_deterministic_invoice_checks(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create", "invoice.process", "document.read", "invoice.review")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Ready Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
     attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
@@ -206,7 +212,8 @@ def test_ready_for_approval_runs_deterministic_invoice_checks(api_context, seede
     assert ready.json()["status"] == "READY_FOR_APPROVAL"
 
 
-def test_ready_for_approval_sends_invalid_invoice_to_review(api_context, seeded_tenant):
+def test_ready_for_approval_sends_invalid_invoice_to_review(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create", "invoice.process", "document.read", "invoice.review")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Review Vendor")
     invoice_id = create_invoice(
         api_context,
@@ -229,7 +236,8 @@ def test_ready_for_approval_sends_invalid_invoice_to_review(api_context, seeded_
     assert ready.json()["status"] == "NEEDS_REVIEW"
 
 
-def test_extraction_validation_failure_moves_invoice_to_review(api_context, seeded_tenant):
+def test_extraction_validation_failure_moves_invoice_to_review(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Extraction Review Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
 
@@ -281,7 +289,8 @@ def test_extraction_validation_failure_moves_invoice_to_review(api_context, seed
         db.close()
 
 
-def test_extraction_failure_moves_invoice_to_exception(api_context, seeded_tenant):
+def test_extraction_failure_moves_invoice_to_exception(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create")
     vendor_id = create_vendor(api_context, seeded_tenant, name="Extraction Exception Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
 
@@ -332,7 +341,8 @@ def test_extraction_failure_moves_invoice_to_exception(api_context, seeded_tenan
         db.close()
 
 
-def test_approval_is_not_automatic(api_context, seeded_tenant):
+def test_approval_is_not_automatic(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create", "invoice.process", "document.read", "invoice.read")
     vendor_id = create_vendor(api_context, seeded_tenant, name="No Auto Approval Vendor")
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
     attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)

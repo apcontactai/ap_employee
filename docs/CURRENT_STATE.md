@@ -194,12 +194,14 @@ organization header;
 user;
 user's organization relationship.
 
+M1.1 replaced the legacy user organization authorization relationship with active OrganizationMembership. M1.2 additionally requires explicit organization-role permissions on every current business HTTP route; see section 124.
+
 This is useful development tenant-scoping behavior.
 
 However:
 
 identity itself is not securely authenticated;
-production RBAC is absent;
+production authentication and the complete Final V1 authority model are absent;
 legal-entity scope is absent;
 RLS is absent/unverified;
 cross-tenant database integrity requires strengthening;
@@ -209,14 +211,12 @@ MUST BUILD further.
 
 9. Authorization / RBAC
 
-Status: MISSING
+Status: PARTIAL — organization-scoped human RBAC implemented in M1.2
 
-No production-grade role/permission system currently protects business actions.
+Explicit server-side role-derived permissions now protect current invoice/vendor HTTP operations. This does not establish production authentication or the complete Final V1 authority model; see section 124.
 
 The application does not yet provide the locked Final V1 model for:
 
-roles;
-permissions;
 approval limits;
 legal-entity scope;
 delegation;
@@ -1087,7 +1087,7 @@ Final V1 requires richer recovery/escalation behavior and integration with autho
 
 Status: BROKEN / SECURITY-CRITICAL
 
-Current invoice approval path allows any authenticated tenant user satisfying current tenant context to approve.
+M1.2 requires active tenant membership and explicit approval.decide permission for the current invoice approval HTTP path. This prerequisite does not implement Final V1 financial approval authority; the development identity remains spoofable and policy/limits/SoD/version-bound controls remain missing.
 
 There is no production:
 
@@ -1557,7 +1557,7 @@ Do not preserve behavior merely because it already exists.
 Examples:
 
 legacy VALIDATION_REQUIRED / VALIDATED states;
-current unrestricted tenant-member approval;
+prototype approval without complete financial authority controls (M1.2 adds the RBAC prerequisite only);
 synchronous long-running processing;
 historical action-type completion as permanent proof;
 mutable extraction outcome corruption;
@@ -1967,3 +1967,25 @@ Verified locally:
 - The current local setup therefore still gives the application database role migration-related authority that should not be treated as the production security design. Separation of migration and runtime database authority remains unresolved security work.
 - Successful migration proves that the primary local database reached the M1.1 schema revision; it does not prove production authentication, RBAC, RLS, PostgreSQL tenant isolation, or the final production database-role model.
 - The automated M1.1/backend test suite currently uses SQLite/temp-file testing plus PostgreSQL offline migration SQL rather than real PostgreSQL authorization/tenant-isolation tests.
+
+124. M1.2 — RBAC and Server-Side Authority Foundation
+
+Implemented in source: application-owned Permission catalog, organization-owned Role, RolePermission and MembershipRoleAssignment. Composite foreign keys require assignment membership and role to belong to the selected organization. A supporting membership (id, organization_id) unique constraint is the only change to the M1.1 schema. User.organization_id remains unchanged and is not an authorization fallback.
+
+The framework-independent authorization service revalidates active human membership, then requires all requested role-derived permissions in that organization. Empty/unknown requirements, missing grants and invalid membership deny. No wildcard, administrator bypass, role inheritance, frontend authority or Employee-derived human permission exists. Membership alone no longer permits business HTTP operations. HTTP authentication failures remain 401 and authorization failures are 403. Existing scoped resource queries, status checks and business audit events remain in place; direct internal service calls are not automatically secured by HTTP dependencies.
+
+Fixed catalog: vendor.read, vendor.create, invoice.read, invoice.create, invoice.correct, invoice.process, invoice.review, invoice.complete, document.read, document.upload, approval.decide. invoice.review covers current reconciliation/readiness/exception/restart behavior, not a finished AP-exception engine. invoice.complete only controls prototype lifecycle completion, not accounting or payment. approval.decide is an RBAC prerequisite for the current prototype approval route, not M9 authority.
+
+All 19 current business HTTP routes are checked: vendor GETs require vendor.read and POST requires vendor.create; invoice GETs require invoice.read and POST requires invoice.create; document upload requires document.upload; document metadata/latest extraction require document.read; extraction/workflow processing require invoice.process plus document.read; validation requires invoice.process; review correction requires invoice.correct; reconciliation requires invoice.review plus document.read; readiness/exception/restart require invoice.review; approval requires approval.decide; completion requires invoice.complete. Missing authority is denied before handlers mutate business state or invoke extraction. Health remains public.
+
+Migration 0009_rbac_foundation follows 0008_identity_membership, creates the RBAC structures and seeds only the 11 permission codes. It creates no roles/assignments or inherited access. Migrations 0001–0008 were not changed. No live PostgreSQL connection or migration was executed during M1.2 implementation; the last verified local database head remains the reported M1.1 revision 0008_identity_membership, while the repository migration head is 0009_rbac_foundation. Downgrade deletes introduced RBAC configuration in dependency order and removes only the added membership constraint; export grants before downgrade.
+
+Explicit development bootstrap command (not run against either existing PostgreSQL database in this task):
+
+    python -m app.cli.bootstrap_development_rbac --user-id <UUID> --organization-id <UUID>
+
+It requires DEVELOPMENT_AUTH_ENABLED=true, exact development/testing mode and active human membership. It idempotently creates/assigns the organization-local DEVELOPMENT_AP_OPERATOR role with the nine normal operational permissions, excluding approval.decide and invoice.complete. There is no startup bootstrap or hardcoded identity. An existing development role with unexpected grants is rejected for manual review. Grant changes are audited atomically; the event records the target user/membership and changes, but actor_user_id is null because explicit CLI target identifiers do not authenticate the operator. This is local administrative tooling, not production role administration. It does not remove any separate grants the user already holds.
+
+Validation: final focused M1.2 plus existing M1.1 identity tests — 59 passed, 0 failed. Full backend suite — 96 passed, 0 failed, with 9 dependency/configuration deprecation warnings. Tests use SQLite/temp files and PostgreSQL offline SQL. They cover default deny, all route requirements, permission combination/revocation, independent memberships, inactive/cross-organization denial, assignment FK integrity, denied-operation side effects, nonhuman rejection, migration catalog/preservation/schema agreement and explicit scoped bootstrap. Membership fixtures stay unprivileged; positive tests receive explicit operation-specific grants. These results do not prove live PostgreSQL authority/tenant isolation.
+
+Development X-User-ID remains spoofable, explicitly gated and non-production; production protected requests still fail closed without an authenticator. Production OIDC and frontend sessions remain incomplete. RLS, final migration/runtime DB-role separation, legal-entity authority, delegation, service/Employee authority and durable material authorization-denial auditing remain incomplete. M9 approval policy, approval limits, SoD and version-bound approvals remain incomplete. M1 overall is not complete.

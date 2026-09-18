@@ -3,11 +3,11 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -21,6 +21,8 @@ from app.db.session import get_db
 from app.core.config import Settings, get_settings
 from app.domain.enums import MembershipStatus
 from app.domain.models import Organization, OrganizationMembership, User
+from app.domain.models import Permission, Role, RolePermission, MembershipRoleAssignment
+from app.domain.permissions import PermissionCode
 from app.main import app
 from app.storage.dependencies import get_document_storage
 from app.storage.local import LocalFilesystemDocumentStorage
@@ -69,6 +71,8 @@ def api_context(tmp_path: Path) -> ApiTestContext:
 
     Base.metadata.create_all(engine)
     testing_session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with testing_session_factory.begin() as session:
+        session.add_all([Permission(code=code.value) for code in PermissionCode])
 
     def override_get_db():
         session = testing_session_factory()
@@ -139,3 +143,28 @@ def seeded_tenant(api_context: ApiTestContext) -> SeededTenant:
         )
     finally:
         session.close()
+
+
+@pytest.fixture
+def grant_permissions(api_context):
+    """Explicit per-test grants; seeded_tenant itself remains unprivileged."""
+    def grant(user_id, organization_id, *codes):
+        with api_context.session_factory.begin() as session:
+            membership = session.scalar(select(OrganizationMembership).where(
+                OrganizationMembership.user_id == user_id,
+                OrganizationMembership.organization_id == organization_id,
+            ))
+            assert membership is not None
+            role = Role(organization_id=organization_id, key=str(uuid4()), name="Test grants")
+            session.add(role)
+            session.flush()
+            for code in codes:
+                permission = session.scalar(select(Permission).where(Permission.code == code))
+                assert permission is not None
+                session.add(RolePermission(role_id=role.id, permission_id=permission.id))
+            assignment = MembershipRoleAssignment(organization_id=organization_id,
+                                                 membership_id=membership.id, role_id=role.id)
+            session.add(assignment)
+            session.flush()
+            return assignment.id
+    return grant

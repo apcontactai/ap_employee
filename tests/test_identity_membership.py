@@ -53,7 +53,8 @@ def test_membership_required_despite_legacy_association(api_context, seeded_tena
     assert api_context.client.get(url(seeded_tenant), headers=headers).status_code == 403
 
 
-def test_active_memberships_in_multiple_organizations(api_context, seeded_tenant):
+def test_active_memberships_in_multiple_organizations(api_context, seeded_tenant, grant_permissions):
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.read")
     assert api_context.client.get(url(seeded_tenant), headers=seeded_tenant.headers_for_one()).status_code == 200
     headers = {**seeded_tenant.headers_for_one(), "X-Organization-ID": str(seeded_tenant.organization_two_id)}
     target = url(seeded_tenant, seeded_tenant.organization_two_id)
@@ -64,6 +65,7 @@ def test_active_memberships_in_multiple_organizations(api_context, seeded_tenant
             status=MembershipStatus.ACTIVE,
         ))
         session.commit()
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_two_id, "vendor.read")
     assert api_context.client.get(target, headers=headers).status_code == 200
 
 

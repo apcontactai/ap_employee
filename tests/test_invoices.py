@@ -47,8 +47,9 @@ def create_invoice(
 
 
 def test_invoice_creation_listing_retrieval_vendor_relationship_and_decimal_handling(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "invoice.create", "invoice.read")
+    grant_permissions(seeded_tenant.user_two_id, seeded_tenant.organization_two_id, "invoice.read")
     vendor_id = create_vendor(api_context, seeded_tenant)
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
 
@@ -83,8 +84,8 @@ def test_invoice_creation_listing_retrieval_vendor_relationship_and_decimal_hand
 
 
 def test_invoice_rejects_vendor_from_another_organization(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "invoice.create")
     session = api_context.session_factory()
     try:
         other_vendor = Vendor(
@@ -106,8 +107,9 @@ def test_invoice_rejects_vendor_from_another_organization(
 
 
 def test_document_attachment_metadata_and_organization_isolation(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "invoice.create", "document.upload", "document.read")
+    grant_permissions(seeded_tenant.user_two_id, seeded_tenant.organization_two_id, "document.read")
     vendor_id = create_vendor(api_context, seeded_tenant)
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
 
@@ -138,8 +140,8 @@ def test_document_attachment_metadata_and_organization_isolation(
 
 
 def test_validation_persistence_status_and_audit_events(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "invoice.create", "invoice.process")
     vendor_id = create_vendor(api_context, seeded_tenant)
     invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
 
@@ -182,8 +184,8 @@ def test_validation_persistence_status_and_audit_events(
 
 
 def test_validation_rejects_missing_negative_and_inconsistent_values(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "invoice.create", "invoice.process", "invoice.read")
     vendor_id = create_vendor(api_context, seeded_tenant)
     invoice_id = create_invoice(
         api_context,
@@ -220,8 +222,8 @@ def test_validation_rejects_missing_negative_and_inconsistent_values(
 
 
 def test_duplicate_detection_and_invalid_status_transition(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "invoice.create", "invoice.process")
     vendor_id = create_vendor(api_context, seeded_tenant)
     first_invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
     second_invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
@@ -251,8 +253,8 @@ def test_duplicate_detection_and_invalid_status_transition(
 
 
 def test_invalid_invoice_date_is_rejected_by_the_api(
-    api_context: ApiTestContext, seeded_tenant: SeededTenant
-) -> None:
+    api_context: ApiTestContext, seeded_tenant: SeededTenant, grant_permissions) -> None:
+    grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, "vendor.create", "invoice.create")
     vendor_id = create_vendor(api_context, seeded_tenant)
 
     response = api_context.client.post(

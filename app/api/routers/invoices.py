@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import InvoiceExtractionService
-from app.api.deps import TenantContext, get_tenant_context
+from app.api.deps import TenantContext, require_permissions
+from app.domain.permissions import PermissionCode as P
 from app.db.session import get_db
 from app.domain.models import InvoiceDocument, InvoiceExtraction
 from app.schemas.invoice import (
@@ -65,7 +66,7 @@ router = APIRouter(
 def create_invoice_endpoint(
     organization_id: UUID,
     payload: InvoiceCreate,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_CREATE))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -94,7 +95,7 @@ def create_invoice_endpoint(
 )
 def list_invoices_endpoint(
     organization_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_READ))],
     db: Session = Depends(get_db),
     limit: int = Query(
         default=100,
@@ -118,7 +119,7 @@ def attach_document_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     file: UploadFile = File(...),
-    tenant: TenantContext = Depends(get_tenant_context),
+    tenant: TenantContext = Depends(require_permissions(P.DOCUMENT_UPLOAD)),
     db: Session = Depends(get_db),
     storage: LocalFilesystemDocumentStorage = Depends(
         get_document_storage
@@ -157,7 +158,7 @@ def get_invoice_document_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     document_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
     db: Session = Depends(get_db),
 ) -> InvoiceDocumentRead:
     try:
@@ -182,7 +183,7 @@ async def extract_invoice_document_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     document_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_PROCESS, P.DOCUMENT_READ))],
     extraction_service: Annotated[
         InvoiceExtractionService,
         Depends(get_extraction_service),
@@ -221,7 +222,7 @@ async def extract_invoice_document_endpoint(
 def get_latest_invoice_extraction_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
     db: Session = Depends(get_db),
 ) -> InvoiceExtractionRead:
     try:
@@ -264,7 +265,7 @@ def get_latest_invoice_extraction_endpoint(
 def validate_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_PROCESS))],
     db: Session = Depends(get_db),
 ) -> InvoiceValidationRead:
     try:
@@ -298,7 +299,7 @@ def update_invoice_after_review_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     payload: InvoiceReviewUpdate,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_CORRECT))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     """
@@ -349,7 +350,7 @@ def update_invoice_after_review_endpoint(
 def reconcile_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW, P.DOCUMENT_READ))],
     extraction_id: UUID = Query(...),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
@@ -406,7 +407,7 @@ def reconcile_invoice_endpoint(
 async def process_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_PROCESS, P.DOCUMENT_READ))],
     extraction_service: Annotated[
         InvoiceExtractionService,
         Depends(get_extraction_service),
@@ -496,7 +497,7 @@ async def process_invoice_workflow_endpoint(
 def ready_for_approval_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -526,7 +527,7 @@ def ready_for_approval_endpoint(
 def approve_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.APPROVAL_DECIDE))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -556,7 +557,7 @@ def approve_invoice_workflow_endpoint(
 def complete_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_COMPLETE))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -587,7 +588,7 @@ def exception_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     payload: WorkflowExceptionRequest,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -618,7 +619,7 @@ def exception_invoice_workflow_endpoint(
 def restart_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -648,7 +649,7 @@ def restart_invoice_workflow_endpoint(
 def get_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    _: Annotated[TenantContext, Depends(get_tenant_context)],
+    _: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_READ))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:

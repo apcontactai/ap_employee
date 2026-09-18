@@ -5,10 +5,12 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     JSON,
@@ -167,6 +169,7 @@ class OrganizationMembership(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "organization_id", name="uq_memberships_user_organization"),
+        UniqueConstraint("id", "organization_id", name="uq_memberships_id_organization"),
     )
 
 
@@ -184,6 +187,66 @@ class ExternalHumanIdentity(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("issuer", "subject", name="uq_external_human_identity_issuer_subject"),
+    )
+
+
+class Permission(TimestampMixin, Base):
+    """Application-owned permission catalog; never a user-defined authority key."""
+
+    __tablename__ = "permissions"
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    code: Mapped[str] = mapped_column(String(100), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_permissions_code"),
+        CheckConstraint("length(trim(code)) > 0", name="ck_permissions_code_nonempty"),
+    )
+
+
+class Role(TimestampMixin, Base):
+    __tablename__ = "roles"
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    key: Mapped[str] = mapped_column(String(100), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    permission_links: Mapped[list[RolePermission]] = relationship(back_populates="role")
+    __table_args__ = (
+        UniqueConstraint("organization_id", "key", name="uq_roles_organization_key"),
+        UniqueConstraint("id", "organization_id", name="uq_roles_id_organization"),
+        CheckConstraint("length(trim(key)) > 0", name="ck_roles_key_nonempty"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_roles_name_nonempty"),
+    )
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+    role_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("roles.id", ondelete="RESTRICT"), primary_key=True
+    )
+    permission_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("permissions.id", ondelete="RESTRICT"), primary_key=True, index=True
+    )
+    role: Mapped[Role] = relationship(back_populates="permission_links")
+    permission: Mapped[Permission] = relationship()
+
+
+class MembershipRoleAssignment(TimestampMixin, Base):
+    __tablename__ = "membership_role_assignments"
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    membership_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    role_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    # Read-only navigation avoids competing writes to the shared tenant column.
+    membership: Mapped[OrganizationMembership] = relationship(viewonly=True)
+    role: Mapped[Role] = relationship(viewonly=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["membership_id", "organization_id"],
+                             ["organization_memberships.id", "organization_memberships.organization_id"],
+                             ondelete="RESTRICT", name="fk_assignments_membership_organization"),
+        ForeignKeyConstraint(["role_id", "organization_id"], ["roles.id", "roles.organization_id"],
+                             ondelete="RESTRICT", name="fk_assignments_role_organization"),
+        UniqueConstraint("membership_id", "role_id", name="uq_assignments_membership_role"),
     )
 
 

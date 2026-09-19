@@ -78,7 +78,9 @@ def test_auth_fails_closed(api_context, seeded_tenant, environment, enabled):
         database_url="postgresql+psycopg://localhost/unused", development_auth_enabled=enabled,
     )
     headers = {**seeded_tenant.headers_for_one(), "X-Role": "ADMIN", "X-Permissions": "*"}
-    assert api_context.client.get(url(seeded_tenant), headers=headers).status_code == 401
+    # Supplying the development-only identity header outside its explicit gate is
+    # rejected as an ambiguous/spoofed authentication mechanism.
+    assert api_context.client.get(url(seeded_tenant), headers=headers).status_code == 400
 
 
 def test_development_auth_default(monkeypatch):

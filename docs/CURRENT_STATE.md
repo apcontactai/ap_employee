@@ -168,20 +168,13 @@ This local privilege configuration is not the intended production security model
 
 7. Authentication
 
-Status: MISSING for production
+Status: PARTIAL — production-shaped backend OIDC bearer authentication implemented in M1.3.1
 
-Current API identity uses development-style request headers and tenant context.
+Outside the explicitly gated development/testing adapter, protected backend requests now require a bearer access token. The backend independently validates the token signature and required claims against issuer discovery and JWKS, then resolves the human only through the exact ExternalHumanIdentity `(issuer, subject)` binding. Email, name, roles, groups and token organization claims do not establish identity or authority.
 
-This is not production authentication.
+This establishes the backend authentication boundary only. No production identity provider is selected or configured, and the frontend still lacks production sign-in, callback/logout, secure server-managed sessions and BFF/API forwarding. See section 125.
 
-Final V1 requires:
-
-real authenticated identity;
-secure session/token architecture;
-server-derived identity;
-production identity provider/OIDC-compatible architecture.
-
-MUST BUILD.
+MUST BUILD further.
 
 8. Tenant Context
 
@@ -200,8 +193,8 @@ This is useful development tenant-scoping behavior.
 
 However:
 
-identity itself is not securely authenticated;
-production authentication and the complete Final V1 authority model are absent;
+browser/frontend identity and session handling remain non-production;
+the complete Final V1 authority model is absent;
 legal-entity scope is absent;
 RLS is absent/unverified;
 cross-tenant database integrity requires strengthening;
@@ -1946,7 +1939,7 @@ The Final V1 product definition, target architecture, security/authority model, 
 
 Repository/database stabilization has validated the current migration path, corrected the immediate ORM/schema alignment issue, established safer local database privileges and restored a green 37-test backend baseline.
 
-This does not resolve the larger prototype limitations already documented above. Production identity/RBAC, strong tenant isolation, versioned financial records, durable execution, controlled authority, procurement matching, India compliance, exception recovery, approvals, integrations, payment readiness, production-grade frontend behavior and launch hardening remain future implementation work.
+This does not resolve the larger prototype limitations already documented above. Frontend/session identity, the remaining authority model, strong tenant isolation, versioned financial records, durable execution, controlled authority, procurement matching, India compliance, exception recovery, approvals, integrations, payment readiness, production-grade frontend behavior and launch hardening remain future implementation work.
 
 The next challenge is:
 
@@ -1961,7 +1954,7 @@ The M1.1 migration `0008_identity_membership` has been successfully applied to t
 Verified locally:
 
 - Alembic executed the real migration path `0007_orm_schema_alignment -> 0008_identity_membership`.
-- `alembic current` reports `0008_identity_membership (head)`.
+- At M1.1 completion, `alembic current` reported `0008_identity_membership`; the same primary local database was subsequently advanced through the real `0009_rbac_foundation` migration and now reports `0009_rbac_foundation (head)`.
 - The migration was not bypassed with `alembic stamp`, manual advancement of `alembic_version`, manual creation of the M1.1 production tables, or disabled constraints.
 - Local migration execution required `ap_employee_user` to have `CREATE` on schema `public` and `REFERENCES` on the existing `users` and `organizations` tables.
 - The current local setup therefore still gives the application database role migration-related authority that should not be treated as the production security design. Separation of migration and runtime database authority remains unresolved security work.
@@ -1978,14 +1971,28 @@ Fixed catalog: vendor.read, vendor.create, invoice.read, invoice.create, invoice
 
 All 19 current business HTTP routes are checked: vendor GETs require vendor.read and POST requires vendor.create; invoice GETs require invoice.read and POST requires invoice.create; document upload requires document.upload; document metadata/latest extraction require document.read; extraction/workflow processing require invoice.process plus document.read; validation requires invoice.process; review correction requires invoice.correct; reconciliation requires invoice.review plus document.read; readiness/exception/restart require invoice.review; approval requires approval.decide; completion requires invoice.complete. Missing authority is denied before handlers mutate business state or invoke extraction. Health remains public.
 
-Migration 0009_rbac_foundation follows 0008_identity_membership, creates the RBAC structures and seeds only the 11 permission codes. It creates no roles/assignments or inherited access. Migrations 0001–0008 were not changed. No live PostgreSQL connection or migration was executed during M1.2 implementation; the last verified local database head remains the reported M1.1 revision 0008_identity_membership, while the repository migration head is 0009_rbac_foundation. Downgrade deletes introduced RBAC configuration in dependency order and removes only the added membership constraint; export grants before downgrade.
+Migration 0009_rbac_foundation follows 0008_identity_membership, creates the RBAC structures and seeds only the 11 permission codes. It creates no roles/assignments or inherited access. Migrations 0001–0008 were not changed. The primary local PostgreSQL database `ap_employee` has since been verified at `0009_rbac_foundation (head)` with exactly 11 permission catalog rows; the migration itself created zero membership-role assignments. Downgrade deletes introduced RBAC configuration in dependency order and removes only the added membership constraint; export grants before downgrade.
 
-Explicit development bootstrap command (not run against either existing PostgreSQL database in this task):
+Explicit development bootstrap command:
 
     python -m app.cli.bootstrap_development_rbac --user-id <UUID> --organization-id <UUID>
 
-It requires DEVELOPMENT_AUTH_ENABLED=true, exact development/testing mode and active human membership. It idempotently creates/assigns the organization-local DEVELOPMENT_AP_OPERATOR role with the nine normal operational permissions, excluding approval.decide and invoice.complete. There is no startup bootstrap or hardcoded identity. An existing development role with unexpected grants is rejected for manual review. Grant changes are audited atomically; the event records the target user/membership and changes, but actor_user_id is null because explicit CLI target identifiers do not authenticate the operator. This is local administrative tooling, not production role administration. It does not remove any separate grants the user already holds.
+It requires DEVELOPMENT_AUTH_ENABLED=true, exact development/testing mode and active human membership. It idempotently creates/assigns the organization-local DEVELOPMENT_AP_OPERATOR role with the nine normal operational permissions, excluding approval.decide and invoice.complete. After the 0009 migration, an explicit local development bootstrap assigned this role to the existing active membership; the role was verified with exactly those nine permissions and without approval.decide or invoice.complete. There is no startup bootstrap or hardcoded identity. An existing development role with unexpected grants is rejected for manual review. Grant changes are audited atomically; the event records the target user/membership and changes, but actor_user_id is null because explicit CLI target identifiers do not authenticate the operator. This is local administrative tooling, not production role administration. It does not remove any separate grants the user already holds.
 
 Validation: final focused M1.2 plus existing M1.1 identity tests — 59 passed, 0 failed. Full backend suite — 96 passed, 0 failed, with 9 dependency/configuration deprecation warnings. Tests use SQLite/temp files and PostgreSQL offline SQL. They cover default deny, all route requirements, permission combination/revocation, independent memberships, inactive/cross-organization denial, assignment FK integrity, denied-operation side effects, nonhuman rejection, migration catalog/preservation/schema agreement and explicit scoped bootstrap. Membership fixtures stay unprivileged; positive tests receive explicit operation-specific grants. These results do not prove live PostgreSQL authority/tenant isolation.
 
-Development X-User-ID remains spoofable, explicitly gated and non-production; production protected requests still fail closed without an authenticator. Production OIDC and frontend sessions remain incomplete. RLS, final migration/runtime DB-role separation, legal-entity authority, delegation, service/Employee authority and durable material authorization-denial auditing remain incomplete. M9 approval policy, approval limits, SoD and version-bound approvals remain incomplete. M1 overall is not complete.
+Development X-User-ID remains spoofable, explicitly gated and non-production. M1.3.1 now provides the backend OIDC bearer authenticator described in section 125, but production provider configuration and frontend sessions remain incomplete. RLS, final migration/runtime DB-role separation, legal-entity authority, delegation, service/Employee authority and durable material authorization-denial auditing remain incomplete. M9 approval policy, approval limits, SoD and version-bound approvals remain incomplete. M1 overall is not complete.
+
+125. M1.3.1 — Backend OIDC Bearer Authentication
+
+Implemented in source: production/staging protected requests require `Authorization: Bearer`; the backend independently validates JWT access tokens with PyJWT cryptography against validated OIDC discovery metadata and JWKS. Validation uses an explicit asymmetric algorithm allowlist and requires signature, exact issuer, configured audience, `iss`, non-empty string `sub`, `aud`, `exp` and `iat`; `nbf` is validated when present with bounded configured clock skew. Discovery issuer must exactly match configuration, `jwks_uri` is accepted only from that validated metadata, discovery/JWKS retrieval has a short timeout and bounded cache, and an unknown `kid` can cause one controlled JWKS refresh. Unavailable discovery/JWKS without usable validated cache fails closed.
+
+After cryptographic validation, the backend resolves a User only through the exact ExternalHumanIdentity `(issuer, subject)` pair and then continues through the existing active OrganizationMembership and organization-scoped M1.2 RBAC chain. It does not link or authorize from email, display name, provider roles/groups or token organization claims. Unknown or unusable local bindings are forbidden; there is no JIT user or identity provisioning.
+
+Missing or invalid bearer authentication returns 401 with `WWW-Authenticate: Bearer`; a cryptographically valid but unbound identity and existing membership/RBAC denials return 403; provider/discovery/JWKS unavailability without usable validated cache returns 503. Production/staging reject `X-User-ID`, including when bearer credentials are also present. Development/testing retain the prior X-User-ID adapter only when `DEVELOPMENT_AUTH_ENABLED=true`; bearer and development-header credentials cannot be combined, and disabling the gate selects OIDC.
+
+Configuration is provider-neutral through `OIDC_ISSUER`, `OIDC_AUDIENCE`, optional `OIDC_DISCOVERY_URL`, `OIDC_ALLOWED_ALGORITHMS`, `OIDC_CLOCK_SKEW_SECONDS`, `OIDC_HTTP_TIMEOUT_SECONDS` and `OIDC_JWKS_CACHE_SECONDS`. HTTPS is required for configured discovery/JWKS endpoints outside development/testing. No secret values are stored in source.
+
+Validation: focused M1.3.1 suite — 43 passed, 0 failed. Combined M1.1 identity and M1.2 authorization regression suites — 47 passed, 0 failed. Full backend suite — 139 passed, 0 failed, with 9 existing framework/Alembic deprecation warnings. Tests perform real RSA signature verification through the actual FastAPI authentication dependency with deterministic discovery/JWKS HTTP fixtures. They cover exact identity binding, issuer separation, ignored email/name/authority claims, every required token failure, algorithm confusion/allowlisting, key refresh/rotation, provider/cache behavior, discovery mismatch, absent/invalid production configuration, production spoof rejection, the gated development adapter, active membership, organization-local RBAC and denial-before-side-effect behavior.
+
+No migration was added or applied for M1.3.1; the existing ExternalHumanIdentity schema is sufficient, and the primary PostgreSQL database was not modified during this implementation. No production provider is selected/configured yet. `/api/v1/me`, controlled external-identity provisioning, Next.js sign-in/callback/logout, browser sessions, BFF proxying, CSRF and frontend identity cleanup remain later M1.3 slices. Legal-entity scope, RLS, database migration/runtime-role separation, service/Employee authority and delegation remain later M1 work. M9 approval policy, limits, segregation of duties and version-bound approval authority remain out of scope. Neither M1.3 nor M1 is complete.

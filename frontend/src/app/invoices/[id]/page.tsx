@@ -8,10 +8,8 @@ import {
 } from "react";
 import { useParams } from "next/navigation";
 import AppShell from "../../AppShell";
-import {
-  apiFetch,
-  getOrganizationId,
-} from "../../../lib/api";
+import { useRequiredOrganization } from "../../AuthProvider";
+import { apiFetch } from "../../../lib/api";
 
 type InvoiceStatus =
   | "Received"
@@ -595,6 +593,7 @@ function TimelineItem({
 
 export default function InvoiceDetailPage() {
   const params = useParams();
+  const organizationId = useRequiredOrganization().organization_id;
 
   const rawId = Array.isArray(params?.id)
     ? params.id[0]
@@ -633,9 +632,6 @@ export default function InvoiceDetailPage() {
     useState(false);
 
   async function loadInvoice() {
-    const organizationId =
-      getOrganizationId();
-
     const [
       invoices,
       vendors,
@@ -738,9 +734,6 @@ export default function InvoiceDetailPage() {
       try {
         setIsLoading(true);
         setActionError(null);
-
-        const organizationId =
-          getOrganizationId();
 
         const [
           invoices,
@@ -918,7 +911,7 @@ export default function InvoiceDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [rawId]);
+  }, [rawId, organizationId]);
 
   async function runWorkflowAction(
     action:
@@ -939,9 +932,6 @@ export default function InvoiceDetailPage() {
     setMenuOpen(false);
 
     try {
-      const organizationId =
-        getOrganizationId();
-
       const endpointMap = {
         process: `/api/v1/organizations/${organizationId}/invoices/${invoice.id}/workflow/process`,
         approve: `/api/v1/organizations/${organizationId}/invoices/${invoice.id}/workflow/approve`,

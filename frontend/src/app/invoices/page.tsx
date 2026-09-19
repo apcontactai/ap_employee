@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "../AppShell";
-import { apiFetch, getOrganizationId } from "../../lib/api";
+import { useRequiredOrganization } from "../AuthProvider";
+import { apiFetch } from "../../lib/api";
 
 type InvoiceStatus =
   | "Received"
@@ -231,6 +232,7 @@ function Status({
 }
 
 export default function InvoicesPage() {
+  const organizationId = useRequiredOrganization().organization_id;
   const [allInvoices, setAllInvoices] =
     useState<Invoice[]>([]);
 
@@ -252,9 +254,6 @@ export default function InvoicesPage() {
       try {
         setLoading(true);
         setError(null);
-
-        const organizationId =
-          getOrganizationId();
 
         const [
           invoices,
@@ -315,7 +314,7 @@ export default function InvoicesPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [organizationId]);
 
   const filteredInvoices = useMemo(() => {
     const normalizedSearch = search

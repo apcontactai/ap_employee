@@ -1,45 +1,200 @@
-const API_BASE_URL =
+const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://127.0.0.1:8000";
+  "http://localhost:8000"
+).replace(/\/$/, "");
 
-const ORGANIZATION_ID =
-  process.env.NEXT_PUBLIC_ORGANIZATION_ID ??
-  "1cad8116-ed16-4993-8e77-79b03bd7fccd";
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-const USER_ID =
-  process.env.NEXT_PUBLIC_USER_ID ??
-  "0a77e48f-b622-4e21-8e83-c11c9b25dd36";
+export type SelfOrganizationMembership = {
+  membership_id: string;
+  organization_id: string;
+  organization_name: string;
+  status: "ACTIVE" | "INACTIVE";
+  permissions: string[];
+};
 
-export async function apiFetch<T>(
+export type SelfContext = {
+  user_id: string;
+  display_name: string | null;
+  memberships: SelfOrganizationMembership[];
+};
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+let csrfToken: string | null = null;
+let csrfRequest: Promise<string> | null = null;
+const authenticationFailureHandlers = new Set<() => void>();
+
+function notifyAuthenticationFailure() {
+  csrfToken = null;
+
+  for (const handler of authenticationFailureHandlers) {
+    handler();
+  }
+}
+
+async function responseMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+
+    if (typeof body.detail === "string" && body.detail.trim()) {
+      return body.detail;
+    }
+  } catch {
+    // A non-JSON error body is intentionally reduced to a status message.
+  }
+
+  return `API request failed with status ${response.status}`;
+}
+
+async function request<T>(
   path: string,
-  options: RequestInit = {},
+  options: RequestInit,
+  includeCsrf: boolean,
 ): Promise<T> {
-  const response = await fetch(
-    `${API_BASE_URL}${path}`,
-    {
+  const method = (options.method ?? "GET").toUpperCase();
+  const headers = new Headers(options.headers);
+
+  if (headers.has("X-User-ID") || headers.has("Authorization")) {
+    throw new ApiError(
+      0,
+      "The browser API client accepts only the server-managed session.",
+    );
+  }
+
+  if (
+    options.body !== undefined &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (includeCsrf && UNSAFE_METHODS.has(method)) {
+    headers.set("X-CSRF-Token", await getCsrfToken());
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
-      headers: {
-        "Content-Type": "application/json",
-        "X-Organization-ID": ORGANIZATION_ID,
-        "X-User-ID": USER_ID,
-        ...options.headers,
-      },
-    },
-  );
+      method,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiError(0, "The backend is unavailable. Please try again.");
+  }
+
+  if (response.status === 401) {
+    notifyAuthenticationFailure();
+  }
 
   if (!response.ok) {
-    const message =
-      await response.text();
+    if (includeCsrf && UNSAFE_METHODS.has(method) && response.status === 403) {
+      // Never retry a denied mutation. A later user action must obtain a new token.
+      csrfToken = null;
+    }
 
-    throw new Error(
-      message ||
-        `API request failed with status ${response.status}`,
-    );
+    throw new ApiError(response.status, await responseMessage(response));
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return response.json() as Promise<T>;
 }
 
-export function getOrganizationId() {
-  return ORGANIZATION_ID;
+async function getCsrfToken(): Promise<string> {
+  if (csrfToken) {
+    return csrfToken;
+  }
+
+  if (!csrfRequest) {
+    csrfRequest = request<{ csrf_token: string }>(
+      "/api/v1/auth/csrf",
+      { method: "GET", cache: "no-store" },
+      false,
+    )
+      .then((result) => {
+        if (!result.csrf_token) {
+          throw new ApiError(502, "The CSRF response was invalid.");
+        }
+
+        csrfToken = result.csrf_token;
+        return result.csrf_token;
+      })
+      .finally(() => {
+        csrfRequest = null;
+      });
+  }
+
+  return csrfRequest;
+}
+
+export function subscribeToAuthenticationFailure(handler: () => void) {
+  authenticationFailureHandlers.add(handler);
+  return () => {
+    authenticationFailureHandlers.delete(handler);
+  };
+}
+
+export function clearInMemoryCsrfToken() {
+  csrfToken = null;
+  csrfRequest = null;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  return request<T>(path, options, true);
+}
+
+export function getSelfContext(): Promise<SelfContext> {
+  return apiFetch<SelfContext>("/api/v1/me", {
+    method: "GET",
+    cache: "no-store",
+  });
+}
+
+export async function logoutBrowserSession(): Promise<void> {
+  try {
+    await apiFetch<void>("/api/v1/auth/logout", { method: "POST" });
+  } finally {
+    clearInMemoryCsrfToken();
+  }
+}
+
+export function safeLocalReturnPath(value: string): string {
+  if (
+    !value ||
+    value.length > 2048 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    value.includes("#") ||
+    [...value].some((character) => character.charCodeAt(0) < 32)
+  ) {
+    return "/";
+  }
+
+  return value;
+}
+
+export function browserLoginUrl(returnPath: string): string {
+  const query = new URLSearchParams({
+    return_to: safeLocalReturnPath(returnPath),
+  });
+  return `${API_BASE_URL}/api/v1/auth/login?${query.toString()}`;
 }

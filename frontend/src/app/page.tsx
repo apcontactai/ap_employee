@@ -279,7 +279,11 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    setAllInvoices(loadInvoices());
+    const frame = window.requestAnimationFrame(() => {
+      setAllInvoices(loadInvoices());
+    });
+
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   const filteredInvoices = useMemo(() => {

@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     oidc_clock_skew_seconds: int = 60
     oidc_http_timeout_seconds: float = 5.0
     oidc_jwks_cache_seconds: int = 300
+    browser_session_cookie_name: str = "ap_browser_session"
+    browser_session_cookie_path: str = "/api/v1"
+    browser_session_cookie_samesite: str = "lax"
+    browser_session_lifetime_seconds: int = 8 * 60 * 60
     database_url: str = "postgresql+psycopg://localhost:5432/ap_employee"
     document_storage_root: Path = Path("data/documents")
     max_document_size_bytes: int = 20 * 1024 * 1024
@@ -82,6 +86,37 @@ class Settings(BaseSettings):
             raise ValueError("OIDC_JWKS_CACHE_SECONDS must be between 1 and 3600.")
         return value
 
+    @field_validator("browser_session_cookie_name")
+    @classmethod
+    def validate_browser_session_cookie_name(cls, value: str) -> str:
+        if not value or value != value.strip() or any(character in value for character in " ;,=\t\r\n"):
+            raise ValueError("BROWSER_SESSION_COOKIE_NAME must be a valid cookie name.")
+        return value
+
+    @field_validator("browser_session_cookie_path")
+    @classmethod
+    def validate_browser_session_cookie_path(cls, value: str) -> str:
+        if not value.startswith("/") or any(character in value for character in "\r\n;"):
+            raise ValueError("BROWSER_SESSION_COOKIE_PATH must be an absolute cookie path.")
+        return value
+
+    @field_validator("browser_session_cookie_samesite")
+    @classmethod
+    def validate_browser_session_cookie_samesite(cls, value: str) -> str:
+        normalized = value.lower()
+        if normalized not in {"lax", "strict"}:
+            raise ValueError("BROWSER_SESSION_COOKIE_SAMESITE must be lax or strict.")
+        return normalized
+
+    @field_validator("browser_session_lifetime_seconds")
+    @classmethod
+    def validate_browser_session_lifetime(cls, value: int) -> int:
+        if value < 300 or value > 24 * 60 * 60:
+            raise ValueError(
+                "BROWSER_SESSION_LIFETIME_SECONDS must be between 300 and 86400."
+            )
+        return value
+
     @model_validator(mode="after")
     def validate_oidc_configuration(self) -> "Settings":
         if self.oidc_issuer is not None and not self.oidc_issuer.strip():
@@ -103,6 +138,10 @@ class Settings(BaseSettings):
     @property
     def oidc_algorithm_allowlist(self) -> tuple[str, ...]:
         return tuple(self.oidc_allowed_algorithms.split(","))
+
+    @property
+    def browser_session_cookie_secure(self) -> bool:
+        return self.app_environment not in {"development", "testing"}
 
 
 @lru_cache

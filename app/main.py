@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import health, identity, invoices, vendors
+from app.api.routers import auth, health, identity, invoices, vendors
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -22,6 +22,8 @@ app.add_middleware(
 app.include_router(health.router)
 
 app.include_router(identity.router, prefix="/api/v1")
+
+app.include_router(auth.router, prefix="/api/v1")
 
 app.include_router(vendors.router, prefix="/api/v1")
 

@@ -1,9 +1,9 @@
-AI Accounts Payable Employee — Current Implementation State
+AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
 Snapshot date: September 2026
 Product: AI Accounts Payable Employee
-Target: Final V1 — December 2026
+Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
 1. Purpose of This Document
@@ -140,7 +140,7 @@ However, Final V1 requires many additional production domain APIs/read models an
 
 Database Session Infrastructure
 
-Status: DONE — basic foundation
+Status: DONE â€” basic foundation
 
 Current implementation provides:
 
@@ -168,7 +168,7 @@ This local privilege configuration is not the intended production security model
 
 7. Authentication
 
-Status: PARTIAL — production-shaped backend OIDC bearer authentication implemented in M1.3.1
+Status: PARTIAL â€” production-shaped backend OIDC bearer authentication implemented in M1.3.1
 
 Outside the explicitly gated development/testing adapter, protected backend requests now require a bearer access token. The backend independently validates the token signature and required claims against issuer discovery and JWKS, then resolves the human only through the exact ExternalHumanIdentity `(issuer, subject)` binding. Email, name, roles, groups and token organization claims do not establish identity or authority.
 
@@ -204,7 +204,7 @@ MUST BUILD further.
 
 9. Authorization / RBAC
 
-Status: PARTIAL — organization-scoped human RBAC implemented in M1.2
+Status: PARTIAL â€” organization-scoped human RBAC implemented in M1.2
 
 Explicit server-side role-derived permissions now protect current invoice/vendor HTTP operations. This does not establish production authentication or the complete Final V1 authority model; see section 124.
 
@@ -250,7 +250,7 @@ User persistence exists with organization relationship and email/display name.
 
 Production identity, memberships, roles, permissions, delegation and authority are not implemented.
 
-13. Vendors — Basic CRUD
+13. Vendors â€” Basic CRUD
 
 Status: PARTIAL
 
@@ -331,8 +331,8 @@ Status: MISSING
 The target architecture requires:
 
 Invoice
-→ InvoiceVersion
-→ InvoiceLineVersion
+â†’ InvoiceVersion
+â†’ InvoiceLineVersion
 
 Human corrections must create new authoritative versions rather than silently rewriting historical facts.
 
@@ -539,11 +539,11 @@ Current invalid extraction can move an invoice toward human review.
 However, Final V1 requires deliberate recovery:
 
 primary extraction
-→ retry/alternate strategy
-→ normalization
-→ trusted cross-reference
-→ request information
-→ human review
+â†’ retry/alternate strategy
+â†’ normalization
+â†’ trusted cross-reference
+â†’ request information
+â†’ human review
 
 Temporary provider failure, business ambiguity and unsupported input need separate treatment.
 
@@ -604,7 +604,7 @@ incomplete
 
 This is useful as:
 
-Document/Extraction ↔ Invoice reconciliation
+Document/Extraction â†” Invoice reconciliation
 
 It is not the full Final V1 reconciliation subsystem.
 
@@ -753,8 +753,8 @@ Status: MISSING
 The required:
 
 ComplianceRule
-→ ComplianceRuleVersion
-→ RuleEvaluation
+â†’ ComplianceRuleVersion
+â†’ RuleEvaluation
 
 architecture does not currently exist.
 
@@ -1216,7 +1216,7 @@ Status: MISSING
 
 No authoritative outbox architecture exists.
 
-MUST BUILD where domain transaction → asynchronous work reliability requires it.
+MUST BUILD where domain transaction â†’ asynchronous work reliability requires it.
 
 83. Idempotency
 
@@ -1415,7 +1415,7 @@ MUST BUILD for locked Final V1.
 
 Status: MISSING
 
-No chat-action → registered-action → policy/permission gate architecture is implemented.
+No chat-action â†’ registered-action â†’ policy/permission gate architecture is implemented.
 
 MUST BUILD before conversational actions.
 
@@ -1753,9 +1753,9 @@ After a milestone changes implementation reality, update this document.
 
 For example:
 
-MISSING → PARTIAL
-PARTIAL → DONE
-BROKEN → FIXED/DONE
+MISSING â†’ PARTIAL
+PARTIAL â†’ DONE
+BROKEN â†’ FIXED/DONE
 
 Do not mark a capability complete merely because Codex created code for it.
 
@@ -1782,23 +1782,23 @@ Build the rest of the AI Employee.
 For each implementation task:
 
 READ AUTHORITATIVE DOCS
-        ↓
+        â†“
 INSPECT RELEVANT CURRENT CODE
-        ↓
+        â†“
 STATE INTENDED CHANGE
-        ↓
+        â†“
 IMPLEMENT NARROW SLICE
-        ↓
+        â†“
 MIGRATIONS IF REQUIRED
-        ↓
+        â†“
 TEST
-        ↓
+        â†“
 REVIEW DIFF
-        ↓
+        â†“
 VERIFY INVARIANTS
-        ↓
+        â†“
 COMMIT
-        ↓
+        â†“
 UPDATE CURRENT_STATE
 116. Destructive Change Rule
 
@@ -1827,7 +1827,7 @@ reliable migrations;
 production observability;
 tested backups/restoration.
 
-“No bugs” cannot literally be guaranteed.
+â€œNo bugsâ€ cannot literally be guaranteed.
 
 The launch standard is:
 
@@ -1885,7 +1885,7 @@ The remaining implementation plan must close that gap deliberately.
 
 Current milestone:
 
-M0 — REPOSITORY & DATABASE STABILIZATION
+M0 â€” REPOSITORY & DATABASE STABILIZATION
 
 Product definition is locked.
 
@@ -1911,7 +1911,7 @@ M0.5 established the current backend test baseline at 37 passing tests and 0 fai
 
 The Employee/work-item runtime remains an early partial foundation. Its presence in the stabilized baseline does not mean its current behavior is accepted as the Final V1 runtime architecture.
 
-M0.6 — stabilized baseline documentation and Git checkpoint — is now in progress.
+M0.6 â€” stabilized baseline documentation and Git checkpoint â€” is now in progress.
 
 121. Immediate Next Implementation Step
 
@@ -1919,7 +1919,7 @@ Complete M0.6 by reviewing the stabilized working tree, committing the intended 
 
 After M0 is closed, begin:
 
-M1 — IDENTITY, TENANCY & AUTHORITY FOUNDATION
+M1 â€” IDENTITY, TENANCY & AUTHORITY FOUNDATION
 
 M1 must replace the prototype's spoofable development identity assumptions with the production authority foundation defined by:
 
@@ -1945,7 +1945,7 @@ The next challenge is:
 
 Transform the stabilized prototype into the locked Final V1 architecture milestone by milestone, beginning with identity, tenancy and authority, without carrying forward unsafe prototype assumptions or mistaking foundation code for completed product capability.
 
-123. M1.1 — Human Identity and Organization Membership Foundation
+123. M1.1 â€” Human Identity and Organization Membership Foundation
 
 ### M1.1 local migration status
 
@@ -1961,7 +1961,7 @@ Verified locally:
 - Successful migration proves that the primary local database reached the M1.1 schema revision; it does not prove production authentication, RBAC, RLS, PostgreSQL tenant isolation, or the final production database-role model.
 - The automated M1.1/backend test suite currently uses SQLite/temp-file testing plus PostgreSQL offline migration SQL rather than real PostgreSQL authorization/tenant-isolation tests.
 
-124. M1.2 — RBAC and Server-Side Authority Foundation
+124. M1.2 â€” RBAC and Server-Side Authority Foundation
 
 Implemented in source: application-owned Permission catalog, organization-owned Role, RolePermission and MembershipRoleAssignment. Composite foreign keys require assignment membership and role to belong to the selected organization. A supporting membership (id, organization_id) unique constraint is the only change to the M1.1 schema. User.organization_id remains unchanged and is not an authorization fallback.
 
@@ -1971,7 +1971,7 @@ Fixed catalog: vendor.read, vendor.create, invoice.read, invoice.create, invoice
 
 All 19 current business HTTP routes are checked: vendor GETs require vendor.read and POST requires vendor.create; invoice GETs require invoice.read and POST requires invoice.create; document upload requires document.upload; document metadata/latest extraction require document.read; extraction/workflow processing require invoice.process plus document.read; validation requires invoice.process; review correction requires invoice.correct; reconciliation requires invoice.review plus document.read; readiness/exception/restart require invoice.review; approval requires approval.decide; completion requires invoice.complete. Missing authority is denied before handlers mutate business state or invoke extraction. Health remains public.
 
-Migration 0009_rbac_foundation follows 0008_identity_membership, creates the RBAC structures and seeds only the 11 permission codes. It creates no roles/assignments or inherited access. Migrations 0001–0008 were not changed. The primary local PostgreSQL database `ap_employee` has since been verified at `0009_rbac_foundation (head)` with exactly 11 permission catalog rows; the migration itself created zero membership-role assignments. Downgrade deletes introduced RBAC configuration in dependency order and removes only the added membership constraint; export grants before downgrade.
+Migration 0009_rbac_foundation follows 0008_identity_membership, creates the RBAC structures and seeds only the 11 permission codes. It creates no roles/assignments or inherited access. Migrations 0001â€“0008 were not changed. The primary local PostgreSQL database `ap_employee` has since been verified at `0009_rbac_foundation (head)` with exactly 11 permission catalog rows; the migration itself created zero membership-role assignments. Downgrade deletes introduced RBAC configuration in dependency order and removes only the added membership constraint; export grants before downgrade.
 
 Explicit development bootstrap command:
 
@@ -1979,11 +1979,11 @@ Explicit development bootstrap command:
 
 It requires DEVELOPMENT_AUTH_ENABLED=true, exact development/testing mode and active human membership. It idempotently creates/assigns the organization-local DEVELOPMENT_AP_OPERATOR role with the nine normal operational permissions, excluding approval.decide and invoice.complete. After the 0009 migration, an explicit local development bootstrap assigned this role to the existing active membership; the role was verified with exactly those nine permissions and without approval.decide or invoice.complete. There is no startup bootstrap or hardcoded identity. An existing development role with unexpected grants is rejected for manual review. Grant changes are audited atomically; the event records the target user/membership and changes, but actor_user_id is null because explicit CLI target identifiers do not authenticate the operator. This is local administrative tooling, not production role administration. It does not remove any separate grants the user already holds.
 
-Validation: final focused M1.2 plus existing M1.1 identity tests — 59 passed, 0 failed. Full backend suite — 96 passed, 0 failed, with 9 dependency/configuration deprecation warnings. Tests use SQLite/temp files and PostgreSQL offline SQL. They cover default deny, all route requirements, permission combination/revocation, independent memberships, inactive/cross-organization denial, assignment FK integrity, denied-operation side effects, nonhuman rejection, migration catalog/preservation/schema agreement and explicit scoped bootstrap. Membership fixtures stay unprivileged; positive tests receive explicit operation-specific grants. These results do not prove live PostgreSQL authority/tenant isolation.
+Validation: final focused M1.2 plus existing M1.1 identity tests â€” 59 passed, 0 failed. Full backend suite â€” 96 passed, 0 failed, with 9 dependency/configuration deprecation warnings. Tests use SQLite/temp files and PostgreSQL offline SQL. They cover default deny, all route requirements, permission combination/revocation, independent memberships, inactive/cross-organization denial, assignment FK integrity, denied-operation side effects, nonhuman rejection, migration catalog/preservation/schema agreement and explicit scoped bootstrap. Membership fixtures stay unprivileged; positive tests receive explicit operation-specific grants. These results do not prove live PostgreSQL authority/tenant isolation.
 
 Development X-User-ID remains spoofable, explicitly gated and non-production. M1.3.1 now provides the backend OIDC bearer authenticator described in section 125, but production provider configuration and frontend sessions remain incomplete. RLS, final migration/runtime DB-role separation, legal-entity authority, delegation, service/Employee authority and durable material authorization-denial auditing remain incomplete. M9 approval policy, approval limits, SoD and version-bound approvals remain incomplete. M1 overall is not complete.
 
-125. M1.3.1 — Backend OIDC Bearer Authentication
+125. M1.3.1 â€” Backend OIDC Bearer Authentication
 
 Implemented in source: production/staging protected requests require `Authorization: Bearer`; the backend independently validates JWT access tokens with PyJWT cryptography against validated OIDC discovery metadata and JWKS. Validation uses an explicit asymmetric algorithm allowlist and requires signature, exact issuer, configured audience, `iss`, non-empty string `sub`, `aud`, `exp` and `iat`; `nbf` is validated when present with bounded configured clock skew. Discovery issuer must exactly match configuration, `jwks_uri` is accepted only from that validated metadata, discovery/JWKS retrieval has a short timeout and bounded cache, and an unknown `kid` can cause one controlled JWKS refresh. Unavailable discovery/JWKS without usable validated cache fails closed.
 
@@ -1993,13 +1993,13 @@ Missing or invalid bearer authentication returns 401 with `WWW-Authenticate: Bea
 
 Configuration is provider-neutral through `OIDC_ISSUER`, `OIDC_AUDIENCE`, optional `OIDC_DISCOVERY_URL`, `OIDC_ALLOWED_ALGORITHMS`, `OIDC_CLOCK_SKEW_SECONDS`, `OIDC_HTTP_TIMEOUT_SECONDS` and `OIDC_JWKS_CACHE_SECONDS`. HTTPS is required for configured discovery/JWKS endpoints outside development/testing. No secret values are stored in source.
 
-Validation: focused M1.3.1 suite — 49 passed, 0 failed. Full backend suite at M1.3.1 completion — 145 passed, 0 failed, with 9 existing framework/Alembic deprecation warnings. Tests perform real RSA signature verification through the actual FastAPI authentication dependency with deterministic discovery/JWKS HTTP fixtures. They cover exact identity binding, issuer separation, ignored email/name/authority claims, every required token failure, algorithm confusion/allowlisting, key refresh/rotation, bounded concurrent unknown-key refresh, provider/cache-expiry behavior, discovery mismatch, absent/invalid production configuration, production spoof rejection, the gated development adapter, active membership, organization-local RBAC and denial-before-side-effect behavior. Validated discovery metadata and keys are used only during their configured cache TTL; expired cache material is not used as an outage fallback.
+Validation: focused M1.3.1 suite â€” 49 passed, 0 failed. Full backend suite at M1.3.1 completion â€” 145 passed, 0 failed, with 9 existing framework/Alembic deprecation warnings. Tests perform real RSA signature verification through the actual FastAPI authentication dependency with deterministic discovery/JWKS HTTP fixtures. They cover exact identity binding, issuer separation, ignored email/name/authority claims, every required token failure, algorithm confusion/allowlisting, key refresh/rotation, bounded concurrent unknown-key refresh, provider/cache-expiry behavior, discovery mismatch, absent/invalid production configuration, production spoof rejection, the gated development adapter, active membership, organization-local RBAC and denial-before-side-effect behavior. Validated discovery metadata and keys are used only during their configured cache TTL; expired cache material is not used as an outage fallback.
 
 No migration was added or applied for M1.3.1; the existing ExternalHumanIdentity schema is sufficient, and the primary PostgreSQL database was not modified during this implementation. No production provider is selected/configured yet. Next.js sign-in/callback/logout, browser sessions, BFF proxying, CSRF and frontend identity cleanup remain later M1.3 slices. Legal-entity scope, RLS, database migration/runtime-role separation, service/Employee authority and delegation remain later M1 work. M9 approval policy, limits, segregation of duties and version-bound approval authority remain out of scope. Neither M1.3 nor M1 is complete.
 
-126. M1.3.2 — Authenticated Self Context and Explicit External Identity Provisioning
+126. M1.3.2 â€” Authenticated Self Context and Explicit External Identity Provisioning
 
-Implemented `GET /api/v1/me` behind the existing M1.3.1 `get_human_principal` authentication boundary. The response contains the local user ID and display name plus only that user's active OrganizationMembership rows. Each membership exposes its local membership and organization identifiers, local organization name, active status and sorted/deduplicated effective permission codes derived from MembershipRoleAssignment → organization-owned Role → RolePermission → Permission. It does not require a business permission merely to read the caller's own context. A user with no active memberships receives 200 with an empty memberships list. Legacy `User.organization_id`, inactive memberships and grants belonging to another membership or organization do not create output authority.
+Implemented `GET /api/v1/me` behind the existing M1.3.1 `get_human_principal` authentication boundary. The response contains the local user ID and display name plus only that user's active OrganizationMembership rows. Each membership exposes its local membership and organization identifiers, local organization name, active status and sorted/deduplicated effective permission codes derived from MembershipRoleAssignment â†’ organization-owned Role â†’ RolePermission â†’ Permission. It does not require a business permission merely to read the caller's own context. A user with no active memberships receives 200 with an empty memberships list. Legacy `User.organization_id`, inactive memberships and grants belonging to another membership or organization do not create output authority.
 
 The self-context response does not expose tokens, JWTs, OIDC claims, external subjects or provider-derived roles/groups/organization claims. It does not infer authority from identity claims and does not alter the M1.2 authorization path.
 
@@ -2011,8 +2011,28 @@ The command binds an exact case-sensitive `(issuer, subject)` pair only to an ex
 
 New bindings and their audit events are staged atomically in a savepoint and committed together by the CLI transaction. Uniqueness races resolve to idempotent success only for the same target user and otherwise fail without reassignment or partial audit. The audit event has no fabricated actor, identifies the local target user and exact issuer, and records a domain-separated SHA-256 subject fingerprint rather than duplicating the raw subject. The target User's required legacy organization association is used only to place evidence in the existing organization-partitioned AuditEvent table; it grants no membership or authority. Idempotent no-ops do not emit duplicate change events.
 
-Validation: focused M1.3.2 tests — 26 passed, 0 failed. M1.3.1 OIDC regression suite — 49 passed, 0 failed. Combined M1.1 membership, M1.2 authorization and development-bootstrap regression suites — 57 passed, 0 failed. Full backend suite — 171 passed, 0 failed, with 9 existing framework/Alembic deprecation warnings. Coverage includes authenticated and unbound identities, empty/inactive/legacy-only membership behavior, organization-scoped and deduplicated permissions, the gated development adapter, exact/idempotent/conflicting bindings, input preservation/validation, CLI transaction execution, audit evidence, rollback and uniqueness-race behavior, and absence of authority-provisioning side effects.
+Validation: focused M1.3.2 tests â€” 26 passed, 0 failed. M1.3.1 OIDC regression suite â€” 49 passed, 0 failed. Combined M1.1 membership, M1.2 authorization and development-bootstrap regression suites â€” 57 passed, 0 failed. Full backend suite â€” 171 passed, 0 failed, with 9 existing framework/Alembic deprecation warnings. Coverage includes authenticated and unbound identities, empty/inactive/legacy-only membership behavior, organization-scoped and deduplicated permissions, the gated development adapter, exact/idempotent/conflicting bindings, input preservation/validation, CLI transaction execution, audit evidence, rollback and uniqueness-race behavior, and absence of authority-provisioning side effects.
 
 NO MIGRATION REQUIRED. The existing ExternalHumanIdentity unique `(issuer, subject)` constraint, User foreign key and AuditEvent structure satisfy this slice. No migration was created or applied, and the primary PostgreSQL database was not modified.
 
 Frontend sign-in/callback/logout, browser sessions, BFF proxying, CSRF, frontend organization selection and production OIDC provider selection/configuration remain incomplete. Legal-entity authority scope, RLS, migration/runtime database-role separation, service/Employee authority and delegation remain later M1 work. M9 approval policy, limits, segregation of duties and version-bound approval authority remain out of scope. Neither M1.3 nor M1 is complete.
+
+127. M1.3.3 â€” Browser Authentication Session Boundary
+
+Implemented a durable server-managed browser-session boundary for an already authenticated local HumanPrincipal/User. `BrowserSession` belongs to exactly one existing User through a restrictive foreign key and stores only a domain-separated SHA-256 digest of a 48-byte cryptographically random opaque token, plus creation, bounded expiration and explicit revocation timestamps. It stores no organization, membership, role or permission authority. The internal creation service cannot create or link users, memberships or grants, and no production endpoint can create a session for an arbitrary user ID. The raw session token exists only in the creation result intended for the immediate cookie-setting boundary; its result representation is redacted and neither session nor CSRF secrets are placed in audit evidence.
+
+Cookie configuration is centralized. The default dedicated cookie is `ap_browser_session`, `HttpOnly`, `SameSite=Lax`, scoped to `/api/v1`, limited to eight hours and `Secure` outside development/testing. Development/testing relaxes `Secure` only for local HTTP use. The cookie contains only the opaque token and no user or authority data. Production deployment cookie/domain configuration remains a deployment task.
+
+The existing human authentication dependency now accepts a valid browser session in addition to the retained OIDC bearer path and explicitly gated development `X-User-ID` adapter. The session resolves only to `HumanPrincipal(user_id=<existing local user>)`; a join to the current User fails closed for missing users, and unknown, expired or revoked sessions return 401. Any combination of browser cookie, Authorization header and development identity header is rejected before authentication selection. Cookie sessions continue through the existing live OrganizationMembership and RBAC queries, so membership deactivation/removal and role/permission removal take effect without session reissue. `User.organization_id` is not an authorization fallback.
+
+Cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE` requests require a separate `X-CSRF-Token`. `GET /api/v1/auth/csrf` is available only through a valid browser session, rotates a cryptographically random CSRF token, persists only its session-bound domain-separated digest, and returns the raw CSRF token with no-store/no-cache response headers. Validation uses constant-time digest comparison. The browser-session secret and CSRF token are independent and cannot substitute for one another. Safe GET/HEAD authentication does not require CSRF, and bearer-authenticated mutations do not acquire a browser CSRF requirement.
+
+`POST /api/v1/auth/logout` revokes only the exact valid cookie session, requires its CSRF token, atomically records the revocation audit event and clears the cookie using the same scope/security attributes. A repeated request after the cookie is cleared is a safe 204 no-op. Unknown, expired or already revoked cookies receive a safe 204 cookie clear without fabricating an actor or change event. Bearer-only logout cannot revoke a browser session; bearer-plus-cookie is rejected as ambiguous.
+
+Session creation and revocation are audited with the local human actor and session record ID, never raw tokens, CSRF values, bearer tokens or OIDC claims. Because AuditEvent remains organization-partitioned, the User's required legacy organization association is used only to place authentication evidence; it grants no membership or authority.
+
+Migration `0010_browser_sessions` follows `0009_rbac_foundation` and is now the source migration head. It creates only `browser_sessions`, its restrictive User foreign key, digest uniqueness/checks and lookup/expiry indexes. Migrations 0001–0009 were not changed, existing records are preserved, and downgrade removes only the new session table. During post-implementation review, the migration was successfully applied through the real Alembic path `0009_rbac_foundation` → `0010_browser_sessions` to the primary local development PostgreSQL database `ap_employee`. `alembic current` subsequently confirmed `0010_browser_sessions (head)`, and direct schema inspection confirmed the `browser_sessions` table with the expected columns. The migration was applied earlier than intended because `TEST_DATABASE_URL` was not defined in the PowerShell environment, so an attempted test-database override did not select a separate disposable database. No stamp, manual schema creation, rollback or repair was used.
+
+Validation: focused M1.3.3 tests â€” 29 passed, 0 failed, with 5 framework/Alembic deprecation warnings. The requested M1.3.3 plus OIDC, self-context, external-identity, membership, authorization and development-bootstrap regression set â€” 161 passed, 0 failed, with 7 warnings. Full backend suite â€” 200 passed, 0 failed, with 12 existing framework/Alembic deprecation warnings. Coverage includes token entropy/distinctness and digest-only storage, bounded expiry, secret-free and atomic audit evidence, valid/unknown/expired/revoked/missing-user authentication, absence of membership/permission creation, live membership/RBAC changes, all credential ambiguity combinations, bearer/development regressions, cookie flags, session-bound CSRF and token non-substitution, safe methods, bearer mutations, exact atomic session revocation, cookie clearing, idempotent/invalid logout, unrelated-session preservation and PostgreSQL offline migration SQL.
+
+Still incomplete: the actual OIDC authorization-code/PKCE browser login callback; frontend login/callback/logout UX; frontend authenticated shell/BFF wiring; frontend organization selection; production OIDC provider selection/configuration; production deployment cookie/domain configuration; legal-entity authority; RLS; migration/runtime database-role separation; service/Employee authority; delegation; and M9 approval policy, limits, segregation of duties and version-bound approval authority. M1.3 is not complete. M1 is not complete.

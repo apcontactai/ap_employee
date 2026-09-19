@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +13,11 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.domain.models import ExternalHumanIdentity, User
+from app.services.browser_session import (
+    BrowserSessionAuthenticationError,
+    authenticate_browser_session,
+    csrf_token_matches,
+)
 from app.security.oidc import (
     InvalidAccessToken,
     OidcProviderUnavailable,
@@ -45,6 +50,42 @@ def _invalid_bearer() -> HTTPException:
         "Bearer authentication is invalid.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def _invalid_browser_session() -> HTTPException:
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        "Browser session is invalid.",
+    )
+
+
+def _ambiguous_credentials() -> HTTPException:
+    return HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "Multiple human authentication mechanisms cannot be combined.",
+    )
+
+
+def present_human_credentials(
+    request: Request, settings: Settings, *, x_user_id: str | None,
+) -> set[str]:
+    present: set[str] = set()
+    if settings.browser_session_cookie_name in request.cookies:
+        present.add("browser_session")
+    if "authorization" in request.headers:
+        present.add("authorization")
+    if x_user_id is not None:
+        present.add("development_header")
+    return present
+
+
+def require_unambiguous_human_credentials(
+    request: Request, settings: Settings, *, x_user_id: str | None,
+) -> set[str]:
+    present = present_human_credentials(request, settings, x_user_id=x_user_id)
+    if len(present) > 1:
+        raise _ambiguous_credentials()
+    return present
 
 
 @lru_cache(maxsize=16)
@@ -132,11 +173,37 @@ def get_oidc_human_principal(
 
 
 def get_human_principal(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     x_user_id: Annotated[str | None, Header(alias="X-User-ID")] = None,
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> HumanPrincipal:
+    present_credentials = require_unambiguous_human_credentials(
+        request, settings, x_user_id=x_user_id
+    )
+
+    if "browser_session" in present_credentials:
+        try:
+            browser_session = authenticate_browser_session(
+                db, request.cookies.get(settings.browser_session_cookie_name, "")
+            )
+        except BrowserSessionAuthenticationError as error:
+            raise _invalid_browser_session() from error
+
+        if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+            csrf_headers = request.headers.getlist("x-csrf-token")
+            if len(csrf_headers) != 1 or not csrf_token_matches(
+                browser_session, csrf_headers[0]
+            ):
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    "CSRF validation failed.",
+                )
+
+        request.state.browser_session_id = browser_session.id
+        return HumanPrincipal(user_id=browser_session.user_id)
+
     development_mode = settings.app_environment in {"development", "testing"}
     if development_mode and settings.development_auth_enabled:
         if credentials is not None:

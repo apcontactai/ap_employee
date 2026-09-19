@@ -190,6 +190,39 @@ class ExternalHumanIdentity(TimestampMixin, Base):
     )
 
 
+class BrowserSession(Base):
+    """Server-managed browser session; persisted values are non-reversible digests."""
+
+    __tablename__ = "browser_sessions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    token_digest: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    csrf_token_digest: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("length(token_digest) = 64", name="ck_browser_sessions_token_digest_length"),
+        CheckConstraint(
+            "csrf_token_digest IS NULL OR length(csrf_token_digest) = 64",
+            name="ck_browser_sessions_csrf_digest_length",
+        ),
+        CheckConstraint("expires_at > created_at", name="ck_browser_sessions_expiry_after_creation"),
+        CheckConstraint(
+            "revoked_at IS NULL OR revoked_at >= created_at",
+            name="ck_browser_sessions_revocation_after_creation",
+        ),
+    )
+
+
 class Permission(TimestampMixin, Base):
     """Application-owned permission catalog; never a user-defined authority key."""
 

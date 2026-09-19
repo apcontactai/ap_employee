@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from base64 import b64decode
+from binascii import Error as BinasciiError
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
@@ -27,6 +29,13 @@ class Settings(BaseSettings):
     oidc_clock_skew_seconds: int = 60
     oidc_http_timeout_seconds: float = 5.0
     oidc_jwks_cache_seconds: int = 300
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+    oidc_redirect_uri: str | None = None
+    oidc_login_transaction_key: SecretStr | None = None
+    oidc_login_transaction_lifetime_seconds: int = 5 * 60
+    browser_frontend_origin: str | None = None
+    browser_post_login_path: str = "/"
     browser_session_cookie_name: str = "ap_browser_session"
     browser_session_cookie_path: str = "/api/v1"
     browser_session_cookie_samesite: str = "lax"
@@ -86,6 +95,52 @@ class Settings(BaseSettings):
             raise ValueError("OIDC_JWKS_CACHE_SECONDS must be between 1 and 3600.")
         return value
 
+    @field_validator("oidc_login_transaction_lifetime_seconds")
+    @classmethod
+    def validate_oidc_login_transaction_lifetime(cls, value: int) -> int:
+        if value < 60 or value > 15 * 60:
+            raise ValueError(
+                "OIDC_LOGIN_TRANSACTION_LIFETIME_SECONDS must be between 60 and 900."
+            )
+        return value
+
+    @field_validator("oidc_client_secret", "oidc_login_transaction_key")
+    @classmethod
+    def validate_oidc_secret_not_blank(
+        cls, value: SecretStr | None, info,
+    ) -> SecretStr | None:
+        if value is None:
+            return None
+        secret = value.get_secret_value()
+        if not secret or not secret.strip():
+            raise ValueError(f"{info.field_name.upper()} cannot be blank.")
+        if info.field_name == "oidc_login_transaction_key":
+            try:
+                decoded = b64decode(secret.encode("ascii"), altchars=b"-_", validate=True)
+            except (BinasciiError, ValueError, UnicodeEncodeError) as error:
+                raise ValueError(
+                    "OIDC_LOGIN_TRANSACTION_KEY must be a URL-safe base64 Fernet key."
+                ) from error
+            if len(decoded) != 32:
+                raise ValueError(
+                    "OIDC_LOGIN_TRANSACTION_KEY must decode to exactly 32 bytes."
+                )
+        return value
+
+    @field_validator("browser_post_login_path")
+    @classmethod
+    def validate_browser_post_login_path(cls, value: str) -> str:
+        if not value.startswith("/") or value.startswith("//"):
+            raise ValueError("BROWSER_POST_LOGIN_PATH must be a local absolute path.")
+        if "\\" in value or any(ord(character) < 32 for character in value):
+            raise ValueError("BROWSER_POST_LOGIN_PATH contains unsafe characters.")
+        parsed = urlparse(value)
+        if parsed.scheme or parsed.netloc or parsed.fragment:
+            raise ValueError("BROWSER_POST_LOGIN_PATH must be a local path without a fragment.")
+        if len(value) > 2048:
+            raise ValueError("BROWSER_POST_LOGIN_PATH is too long.")
+        return value
+
     @field_validator("browser_session_cookie_name")
     @classmethod
     def validate_browser_session_cookie_name(cls, value: str) -> str:
@@ -125,11 +180,39 @@ class Settings(BaseSettings):
             raise ValueError("OIDC_AUDIENCE cannot be blank.")
         if self.oidc_discovery_url is not None and not self.oidc_discovery_url.strip():
             raise ValueError("OIDC_DISCOVERY_URL cannot be blank.")
+        if self.oidc_client_id is not None and not self.oidc_client_id.strip():
+            raise ValueError("OIDC_CLIENT_ID cannot be blank.")
+
+        for name, value in (
+            ("OIDC_REDIRECT_URI", self.oidc_redirect_uri),
+            ("BROWSER_FRONTEND_ORIGIN", self.browser_frontend_origin),
+        ):
+            if value is None:
+                continue
+            parsed = urlparse(value)
+            if (
+                parsed.scheme.lower() not in {"http", "https"}
+                or not parsed.netloc
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.fragment
+            ):
+                raise ValueError(f"{name} must be an absolute HTTP(S) URL without credentials or a fragment.")
+            if name == "BROWSER_FRONTEND_ORIGIN" and (
+                parsed.path not in {"", "/"} or parsed.query
+            ):
+                raise ValueError("BROWSER_FRONTEND_ORIGIN must contain only an origin.")
 
         if self.app_environment not in {"development", "testing"}:
             for name, value in (
                 ("OIDC_ISSUER", self.oidc_issuer),
                 ("OIDC_DISCOVERY_URL", self.oidc_discovery_url),
+            ):
+                if value is not None and urlparse(value).scheme.lower() != "https":
+                    raise ValueError(f"{name} must use HTTPS outside development/testing.")
+            for name, value in (
+                ("OIDC_REDIRECT_URI", self.oidc_redirect_uri),
+                ("BROWSER_FRONTEND_ORIGIN", self.browser_frontend_origin),
             ):
                 if value is not None and urlparse(value).scheme.lower() != "https":
                     raise ValueError(f"{name} must use HTTPS outside development/testing.")

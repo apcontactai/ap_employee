@@ -64,12 +64,18 @@ def create_browser_session(
     *,
     user_id: UUID,
     now: datetime | None = None,
+    audit_mechanism: str = "server_managed_opaque_session",
 ) -> CreatedBrowserSession:
     """Create a session for an existing local user; the HTTP boundary sets the cookie."""
 
     user = db.get(User, user_id)
     if user is None:
         raise BrowserSessionError("Target local user does not exist.")
+    if audit_mechanism not in {
+        "server_managed_opaque_session",
+        "oidc_authorization_code_pkce",
+    }:
+        raise BrowserSessionError("Browser session mechanism is invalid.")
 
     created_at = _utc(now or _now_utc())
     expires_at = created_at + timedelta(seconds=settings.browser_session_lifetime_seconds)
@@ -96,7 +102,7 @@ def create_browser_session(
             metadata={
                 "user_id": str(user.id),
                 "expires_at": expires_at.isoformat(),
-                "mechanism": "server_managed_opaque_session",
+                "mechanism": audit_mechanism,
             },
         )
         db.flush()

@@ -223,6 +223,45 @@ class BrowserSession(Base):
     )
 
 
+class OidcLoginTransaction(Base):
+    """Short-lived, single-use server-side OIDC authorization transaction."""
+
+    __tablename__ = "oidc_login_transactions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    state_digest: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    browser_correlation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    nonce_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    pkce_verifier_ciphertext: Mapped[str] = mapped_column(String(512), nullable=False)
+    return_path: Mapped[str] = mapped_column(String(2048), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("length(state_digest) = 64", name="ck_oidc_login_state_digest_length"),
+        CheckConstraint(
+            "length(browser_correlation_digest) = 64",
+            name="ck_oidc_login_correlation_digest_length",
+        ),
+        CheckConstraint("length(nonce_digest) = 64", name="ck_oidc_login_nonce_digest_length"),
+        CheckConstraint(
+            "length(pkce_verifier_ciphertext) > 0",
+            name="ck_oidc_login_pkce_ciphertext_nonempty",
+        ),
+        CheckConstraint("length(return_path) > 0", name="ck_oidc_login_return_path_nonempty"),
+        CheckConstraint("expires_at > created_at", name="ck_oidc_login_expiry_after_creation"),
+        CheckConstraint(
+            "consumed_at IS NULL OR consumed_at >= created_at",
+            name="ck_oidc_login_consumption_after_creation",
+        ),
+    )
+
+
 class Permission(TimestampMixin, Base):
     """Application-owned permission catalog; never a user-defined authority key."""
 

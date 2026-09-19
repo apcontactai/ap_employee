@@ -17,8 +17,26 @@ class VerifiedOidcIdentity:
     expires_at: int
 
 
+@dataclass(frozen=True)
+class VerifiedOidcIdToken:
+    issuer: str
+    subject: str
+    expires_at: int
+    nonce: str
+
+
+@dataclass(frozen=True)
+class OidcAuthorizationMetadata:
+    authorization_endpoint: str
+    token_endpoint: str
+
+
 class InvalidAccessToken(Exception):
     """The supplied bearer token cannot establish an authenticated identity."""
+
+
+class InvalidIdToken(Exception):
+    """The supplied ID token cannot establish an authenticated identity."""
 
 
 class OidcProviderUnavailable(Exception):
@@ -41,6 +59,12 @@ class OidcVerifierConfiguration:
 class _DiscoveryMetadata:
     issuer: str
     jwks_uri: str
+    authorization_endpoint: str | None = None
+    token_endpoint: str | None = None
+    response_types_supported: tuple[str, ...] | None = None
+    grant_types_supported: tuple[str, ...] | None = None
+    code_challenge_methods_supported: tuple[str, ...] | None = None
+    token_endpoint_auth_methods_supported: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +168,103 @@ class OidcTokenVerifier:
             expires_at=expires_at,
         )
 
+    def authorization_metadata(self) -> OidcAuthorizationMetadata:
+        metadata = self._get_metadata()
+        for endpoint in (metadata.authorization_endpoint, metadata.token_endpoint):
+            if not self._valid_provider_endpoint(endpoint):
+                raise OidcProviderUnavailable("OIDC browser login metadata is unavailable.")
+        if (
+            metadata.response_types_supported is None
+            or "code" not in metadata.response_types_supported
+            or metadata.code_challenge_methods_supported is None
+            or "S256" not in metadata.code_challenge_methods_supported
+        ):
+            raise OidcProviderUnavailable("OIDC browser login metadata is unavailable.")
+        if (
+            metadata.grant_types_supported is not None
+            and "authorization_code" not in metadata.grant_types_supported
+        ):
+            raise OidcProviderUnavailable("OIDC browser login metadata is unavailable.")
+        if (
+            metadata.token_endpoint_auth_methods_supported is not None
+            and "client_secret_basic"
+            not in metadata.token_endpoint_auth_methods_supported
+        ):
+            raise OidcProviderUnavailable("OIDC browser login metadata is unavailable.")
+        return OidcAuthorizationMetadata(
+            authorization_endpoint=metadata.authorization_endpoint,
+            token_endpoint=metadata.token_endpoint,
+        )
+
+    def verify_id_token(self, token: str) -> VerifiedOidcIdToken:
+        if not token or not isinstance(token, str):
+            raise InvalidIdToken("ID token is invalid.")
+        try:
+            header = jwt.get_unverified_header(token)
+        except jwt.PyJWTError as error:
+            raise InvalidIdToken("ID token is invalid.") from error
+
+        algorithm = header.get("alg")
+        key_id = header.get("kid")
+        if algorithm not in self._configuration.allowed_algorithms:
+            raise InvalidIdToken("ID token is invalid.")
+        if not isinstance(key_id, str) or not key_id.strip():
+            raise InvalidIdToken("ID token is invalid.")
+
+        metadata = self._get_metadata()
+        try:
+            signing_key = self._get_signing_key(
+                metadata.jwks_uri, key_id, algorithm
+            )
+            claims = jwt.decode(
+                token,
+                key=signing_key.key,
+                algorithms=list(self._configuration.allowed_algorithms),
+                audience=self._configuration.audience,
+                issuer=self._configuration.issuer,
+                leeway=self._configuration.clock_skew_seconds,
+                options={
+                    "require": ["iss", "sub", "aud", "exp", "iat", "nonce"],
+                    "verify_signature": True,
+                    "verify_iss": True,
+                    "verify_aud": True,
+                    "verify_exp": True,
+                    "verify_iat": True,
+                    "verify_nbf": True,
+                },
+            )
+        except OidcProviderUnavailable:
+            raise
+        except (InvalidAccessToken, jwt.PyJWTError) as error:
+            raise InvalidIdToken("ID token is invalid.") from error
+
+        issuer = claims.get("iss")
+        subject = claims.get("sub")
+        expires_at = claims.get("exp")
+        issued_at = claims.get("iat")
+        nonce = claims.get("nonce")
+        audience = claims.get("aud")
+        authorized_party = claims.get("azp")
+        if issuer != self._configuration.issuer:
+            raise InvalidIdToken("ID token is invalid.")
+        if not isinstance(subject, str) or not subject.strip():
+            raise InvalidIdToken("ID token is invalid.")
+        if type(expires_at) is not int or type(issued_at) is not int:
+            raise InvalidIdToken("ID token is invalid.")
+        if not isinstance(nonce, str) or not nonce.strip():
+            raise InvalidIdToken("ID token is invalid.")
+        if authorized_party is not None and authorized_party != self._configuration.audience:
+            raise InvalidIdToken("ID token is invalid.")
+        if isinstance(audience, list) and len(audience) > 1:
+            if authorized_party != self._configuration.audience:
+                raise InvalidIdToken("ID token is invalid.")
+        return VerifiedOidcIdToken(
+            issuer=issuer,
+            subject=subject,
+            expires_at=expires_at,
+            nonce=nonce,
+        )
+
     def _get_metadata(self) -> _DiscoveryMetadata:
         now = self._clock()
         with self._lock:
@@ -161,7 +282,26 @@ class OidcTokenVerifier:
                 and urlparse(jwks_uri).scheme.lower() != "https"
             ):
                 raise OidcProviderUnavailable("OIDC metadata is unavailable.")
-            self._metadata = _DiscoveryMetadata(issuer=issuer, jwks_uri=jwks_uri)
+            self._metadata = _DiscoveryMetadata(
+                issuer=issuer,
+                jwks_uri=jwks_uri,
+                authorization_endpoint=self._optional_string(
+                    payload.get("authorization_endpoint")
+                ),
+                token_endpoint=self._optional_string(payload.get("token_endpoint")),
+                response_types_supported=self._optional_string_tuple(
+                    payload, "response_types_supported"
+                ),
+                grant_types_supported=self._optional_string_tuple(
+                    payload, "grant_types_supported"
+                ),
+                code_challenge_methods_supported=self._optional_string_tuple(
+                    payload, "code_challenge_methods_supported"
+                ),
+                token_endpoint_auth_methods_supported=self._optional_string_tuple(
+                    payload, "token_endpoint_auth_methods_supported"
+                ),
+            )
             self._metadata_expires_at = now + self._configuration.jwks_cache_seconds
             return self._metadata
 
@@ -248,6 +388,37 @@ class OidcTokenVerifier:
                 continue
             return key
         return None
+
+    @staticmethod
+    def _optional_string(value: object) -> str | None:
+        return value if isinstance(value, str) and value else None
+
+    @staticmethod
+    def _optional_string_tuple(
+        payload: dict[str, object], name: str,
+    ) -> tuple[str, ...] | None:
+        if name not in payload:
+            return None
+        value = payload[name]
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item for item in value
+        ):
+            return ()
+        return tuple(value)
+
+    def _valid_provider_endpoint(self, endpoint: str | None) -> bool:
+        if endpoint is None:
+            return False
+        parsed = urlparse(endpoint)
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+        ):
+            return False
+        return not self._configuration.require_https or parsed.scheme.lower() == "https"
 
     def _fetch_json(self, url: str) -> dict[str, object]:
         try:

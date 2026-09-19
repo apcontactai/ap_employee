@@ -6,9 +6,16 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.enums import MembershipStatus
+from app.domain.enums import LegalEntityStatus, MembershipStatus
 from app.domain.models import (
-    MembershipRoleAssignment, OrganizationMembership, Permission, Role, RolePermission, User,
+    LegalEntity,
+    MembershipLegalEntityScope,
+    MembershipRoleAssignment,
+    OrganizationMembership,
+    Permission,
+    Role,
+    RolePermission,
+    User,
 )
 from app.domain.permissions import PermissionCode
 
@@ -49,3 +56,54 @@ def require_permissions(db: Session, tenant: TenantContext, required: Iterable[s
         )))
     if not requested.issubset(granted):
         raise AuthorizationDeniedError("Required permission is not granted.")
+
+
+def require_legal_entity_scope(
+    db: Session,
+    tenant: TenantContext,
+    legal_entity_id: UUID,
+) -> None:
+    """Require an explicit active membership-to-active-entity scope assignment."""
+
+    if not isinstance(tenant, TenantContext) or not isinstance(legal_entity_id, UUID):
+        raise AuthorizationDeniedError("Human legal-entity authority is required.")
+
+    scoped_entity = db.scalar(
+        select(LegalEntity.id)
+        .join(
+            MembershipLegalEntityScope,
+            (MembershipLegalEntityScope.legal_entity_id == LegalEntity.id)
+            & (MembershipLegalEntityScope.organization_id == LegalEntity.organization_id),
+        )
+        .join(
+            OrganizationMembership,
+            (OrganizationMembership.id == MembershipLegalEntityScope.membership_id)
+            & (
+                OrganizationMembership.organization_id
+                == MembershipLegalEntityScope.organization_id
+            ),
+        )
+        .where(
+            LegalEntity.id == legal_entity_id,
+            LegalEntity.organization_id == tenant.organization_id,
+            LegalEntity.status == LegalEntityStatus.ACTIVE,
+            MembershipLegalEntityScope.organization_id == tenant.organization_id,
+            OrganizationMembership.user_id == tenant.user_id,
+            OrganizationMembership.organization_id == tenant.organization_id,
+            OrganizationMembership.status == MembershipStatus.ACTIVE,
+        )
+    )
+    if scoped_entity is None:
+        raise AuthorizationDeniedError("Active legal-entity scope is required.")
+
+
+def require_legal_entity_permissions(
+    db: Session,
+    tenant: TenantContext,
+    legal_entity_id: UUID,
+    required: Iterable[str],
+) -> None:
+    """Require both organization RBAC and explicit legal-entity scope."""
+
+    require_permissions(db, tenant, required)
+    require_legal_entity_scope(db, tenant, legal_entity_id)

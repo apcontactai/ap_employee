@@ -2,7 +2,13 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.domain.enums import MembershipStatus
+from app.domain.enums import LegalEntityStatus, MembershipStatus
+
+
+class SelfLegalEntity(BaseModel):
+    legal_entity_id: UUID
+    name: str
+    status: LegalEntityStatus
 
 
 class SelfOrganizationMembership(BaseModel):
@@ -11,6 +17,7 @@ class SelfOrganizationMembership(BaseModel):
     organization_name: str
     status: MembershipStatus
     permissions: list[str]
+    legal_entities: list[SelfLegalEntity]
 
 
 class SelfContext(BaseModel):

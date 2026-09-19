@@ -74,6 +74,7 @@ def test_bound_oidc_user_receives_only_local_self_identity(
             "organization_name": "Organization One",
             "status": "ACTIVE",
             "permissions": [],
+            "legal_entities": [],
         }],
     }
     assert "subject" not in response.text

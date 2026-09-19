@@ -195,7 +195,7 @@ However:
 
 browser/frontend identity and session handling remain non-production;
 the complete Final V1 authority model is absent;
-legal-entity scope is absent;
+M1.4 legal-entity scope exists but is not yet integrated into M2+ resource models;
 RLS is absent/unverified;
 cross-tenant database integrity requires strengthening;
 comprehensive cross-tenant security tests are required.
@@ -211,7 +211,6 @@ Explicit server-side role-derived permissions now protect current invoice/vendor
 The application does not yet provide the locked Final V1 model for:
 
 approval limits;
-legal-entity scope;
 delegation;
 segregation of duties;
 Employee capabilities.
@@ -228,19 +227,18 @@ Relationships exist across multiple AP objects.
 
 Final V1 still requires:
 
-legal entities;
-registrations;
+production legal-entity/registration administration;
 production tenant/security model;
 onboarding/configuration.
 11. Legal Entity / Registration
 
-Status: MISSING
+Status: PARTIAL — M1.4 foundation implemented
 
-The target architecture must support an organization containing relevant legal entities and registrations.
+Organization-owned LegalEntity, Registration and explicit membership-to-legal-entity scope models now exist with active/inactive lifecycle, composite tenant integrity and default-deny server-side scope evaluation. `/api/v1/me` exposes only the caller's active explicitly assigned legal-entity scope. No production administration path or invoice/compliance integration exists yet; see section 130.
 
-This is required for serious GST/compliance and multi-entity AP behavior.
+This foundation is required for later serious GST/compliance and multi-entity AP behavior, but it does not implement those capabilities.
 
-MUST BUILD.
+MUST BUILD further.
 
 12. Users
 
@@ -2078,3 +2076,23 @@ The shell's user presentation now comes from the local `display_name` returned b
 Validation: focused frontend auth/session tests — 12 passed, 0 failed. Frontend ESLint — passed with 0 errors and 0 warnings. TypeScript `tsc --noEmit` — passed. Next.js production build — passed after network access allowed the existing `next/font` Google font downloads. Relevant M1.1–M1.3.4 backend identity, OIDC, browser-session, CSRF, membership, RBAC and migration regressions — 192 passed, 0 failed, with 10 existing framework/Alembic deprecation warnings. No backend source was changed, no migration was created or applied, and no database was modified for M1.3.5.
 
 PARTIAL/MISSING: The overview still contains pre-existing prototype/localStorage invoice presentation; replacing it with authenticated Command Center read models belongs to later vertical slices. Frontend organization selection remains unimplemented. Production OIDC provider selection/configuration, production frontend/backend origin and cookie-domain deployment configuration, secrets operations, provider monitoring and rotation remain incomplete. Legal-entity authority, RLS, migration/runtime database-role separation, service/Employee authority and delegation remain later M1 work. M9 approval policy, limits, segregation of duties and version-bound approval authority remain out of scope. M1.3 is not complete. M1 is not complete.
+
+130. M1.4 — Legal Entity & Registration Authority Foundation
+
+Implemented the minimum organization-owned legal-entity foundation required by the locked architecture. `LegalEntity` has UUID identity, organization ownership, a non-empty organization-local name, explicit `ACTIVE`/`INACTIVE` lifecycle and project-standard timestamps. It is not an invoice version, company-master expansion, GST engine or source of authority merely by existing.
+
+Implemented foundational `Registration` master data with UUID identity, explicit organization and legal-entity ownership, registration type, identifier, optional jurisdiction code, active/inactive lifecycle, optional validity dates and timestamps. A composite foreign key requires the registration's `(legal_entity_id, organization_id)` to reference one LegalEntity in the same organization. Registration type and identifier are identification/context only; they grant no permission, scope or compliance result. No GST, ITC, IMS/2B, e-invoice, TDS, MSME or other compliance behavior was added.
+
+Implemented explicit `MembershipLegalEntityScope` assignments. Each assignment binds one OrganizationMembership to one LegalEntity through two composite tenant foreign keys sharing the assignment's `organization_id`. No assignments are backfilled by migration. Organization membership alone therefore grants no legal-entity scope, and neither `User.organization_id`, an OIDC/provider claim, a browser header nor possession of a LegalEntity UUID is an authority fallback. Duplicate membership/entity assignments are prohibited.
+
+The authorization service now provides a narrow legal-entity-scope evaluator and a combined permission-plus-scope evaluator. Usable legal-entity authority requires an active server-side membership in the requested organization, an active LegalEntity owned by that organization and an explicit same-organization scope assignment. The combined evaluator additionally requires all existing M1.2 role-derived permissions. Missing, unknown, inactive and cross-organization state fails closed. Existing organization RBAC remains unchanged for current routes that do not yet operate on a legal-entity-owned resource.
+
+`GET /api/v1/me` now includes a `legal_entities` list within each active membership. The list contains only active LegalEntities reached through explicit local scope assignments and exposes local entity ID, name and status. It exposes no registrations, OIDC subjects, tokens, provider roles/groups or provider authority claims. The matching frontend type was updated, but no organization/legal-entity selector or frontend authority behavior was added.
+
+No LegalEntity, Registration or scope CRUD endpoint and no new permission were introduced. The slice has no production scope-mutation path, so it does not claim audit completeness or fabricate audit events for test/bootstrap setup. Future production administration of these records must be permission-controlled and auditable without unnecessarily logging registration identifiers.
+
+Migration `0012_legal_entity_authority` follows `0011_oidc_login_transactions` and is the source migration head. It creates only `legal_entities`, `registrations` and `membership_legal_entity_scopes`; adds restrictive ownership/composite tenant foreign keys, organization/entity uniqueness, lifecycle and non-empty/value-period checks, and supporting indexes; creates no default legal entities, registrations, scopes, roles or permissions; and leaves all existing records/tables unchanged. Historical migrations 0001–0011 remain unchanged. SQLite migration/schema-alignment validation and PostgreSQL offline SQL inspection passed, including both intended composite tenant constraints. Migration 0012 was subsequently applied successfully to the primary local PostgreSQL development database from revision 0011, and Alembic confirmed `0012_legal_entity_authority (head)` afterward. This validates successful migration execution on the local PostgreSQL development target; it does not constitute disposable-database, production, RLS or broader PostgreSQL security validation.
+
+Validation: focused M1.4 plus identity/membership/RBAC/auth/self-context/migration/schema-alignment suite — 83 passed, 0 failed, with 18 existing dependency/Alembic deprecation warnings. Full backend suite — 246 passed, 0 failed, with 18 warnings. Frontend authenticated-session tests — 12 passed, 0 failed; ESLint, TypeScript `tsc --noEmit` and the Next.js production build passed. Coverage includes explicit active scope, default deny, permission/scope conjunction, inactive membership/entity denial, cross-organization and unknown UUID denial, database rejection of cross-organization scope and Registration relationships, legacy `User.organization_id` and provider/browser claim non-authority, unchanged organization-only RBAC behavior, `/me` filtering, data preservation, ORM/schema agreement and PostgreSQL offline composite-constraint SQL.
+
+Still incomplete: production LegalEntity/Registration/scope administration and its audit trail; frontend organization/legal-entity selection; invoice legal-entity/version integration in M2; all GST/compliance behavior in M7; PostgreSQL RLS and stronger tenant isolation; live PostgreSQL constraint/security validation; migration/runtime database-role separation; production OIDC provider/deployment configuration; service/Employee authority; delegation; and durable material authorization-denial auditing. M9 approval policy, approval limits, segregation of duties and version-bound approval authority remain out of scope. M1 is not complete.

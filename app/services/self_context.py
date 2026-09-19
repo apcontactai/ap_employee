@@ -6,8 +6,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.enums import MembershipStatus
+from app.domain.enums import LegalEntityStatus, MembershipStatus
 from app.domain.models import (
+    LegalEntity,
+    MembershipLegalEntityScope,
     MembershipRoleAssignment,
     Organization,
     OrganizationMembership,
@@ -16,7 +18,7 @@ from app.domain.models import (
     RolePermission,
     User,
 )
-from app.schemas.identity import SelfContext, SelfOrganizationMembership
+from app.schemas.identity import SelfContext, SelfLegalEntity, SelfOrganizationMembership
 
 
 class LocalHumanIdentityUnavailableError(Exception):
@@ -45,6 +47,7 @@ def get_self_context(db: Session, *, user_id: UUID) -> SelfContext:
         for membership, _ in membership_rows
     }
     permissions_by_membership: dict[UUID, set[str]] = defaultdict(set)
+    legal_entities_by_membership: dict[UUID, list[SelfLegalEntity]] = defaultdict(list)
     if organization_by_membership:
         permission_rows = db.execute(
             select(
@@ -64,6 +67,42 @@ def get_self_context(db: Session, *, user_id: UUID) -> SelfContext:
             if organization_by_membership.get(membership_id) == organization_id:
                 permissions_by_membership[membership_id].add(permission_code)
 
+        legal_entity_rows = db.execute(
+            select(
+                MembershipLegalEntityScope.membership_id,
+                MembershipLegalEntityScope.organization_id,
+                LegalEntity,
+            )
+            .join(
+                LegalEntity,
+                (LegalEntity.id == MembershipLegalEntityScope.legal_entity_id)
+                & (
+                    LegalEntity.organization_id
+                    == MembershipLegalEntityScope.organization_id
+                ),
+            )
+            .where(
+                MembershipLegalEntityScope.membership_id.in_(
+                    tuple(organization_by_membership)
+                ),
+                LegalEntity.status == LegalEntityStatus.ACTIVE,
+            )
+            .order_by(
+                MembershipLegalEntityScope.membership_id,
+                LegalEntity.name,
+                LegalEntity.id,
+            )
+        )
+        for membership_id, organization_id, legal_entity in legal_entity_rows:
+            if organization_by_membership.get(membership_id) == organization_id:
+                legal_entities_by_membership[membership_id].append(
+                    SelfLegalEntity(
+                        legal_entity_id=legal_entity.id,
+                        name=legal_entity.name,
+                        status=legal_entity.status,
+                    )
+                )
+
     return SelfContext(
         user_id=user.id,
         display_name=user.display_name,
@@ -74,6 +113,7 @@ def get_self_context(db: Session, *, user_id: UUID) -> SelfContext:
                 organization_name=organization.name,
                 status=membership.status,
                 permissions=sorted(permissions_by_membership[membership.id]),
+                legal_entities=legal_entities_by_membership[membership.id],
             )
             for membership, organization in membership_rows
         ],

@@ -33,9 +33,11 @@ from app.domain.enums import (
     ExceptionType,
     ExtractionStatus,
     InvoiceStatus,
+    LegalEntityStatus,
     MembershipStatus,
     PolicyStatus,
     PolicyType,
+    RegistrationStatus,
     TaskStatus,
     WorkItemStatus,
     WorkItemType,
@@ -92,6 +94,9 @@ class Organization(TimestampMixin, Base):
         back_populates="organization"
     )
     audit_events: Mapped[list[AuditEvent]] = relationship(
+        back_populates="organization"
+    )
+    legal_entities: Mapped[list[LegalEntity]] = relationship(
         back_populates="organization"
     )
 
@@ -170,6 +175,132 @@ class OrganizationMembership(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("user_id", "organization_id", name="uq_memberships_user_organization"),
         UniqueConstraint("id", "organization_id", name="uq_memberships_id_organization"),
+    )
+
+
+class LegalEntity(TimestampMixin, Base):
+    """Organization-owned legal identity; it does not grant authority itself."""
+
+    __tablename__ = "legal_entities"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[LegalEntityStatus] = mapped_column(
+        Enum(
+            LegalEntityStatus,
+            name="legal_entity_status",
+            native_enum=False,
+            create_constraint=True,
+            length=20,
+        ),
+        nullable=False,
+    )
+
+    organization: Mapped[Organization] = relationship(back_populates="legal_entities")
+    registrations: Mapped[list[Registration]] = relationship(back_populates="legal_entity")
+
+    __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_legal_entities_id_organization"),
+        UniqueConstraint("organization_id", "name", name="uq_legal_entities_organization_name"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_legal_entities_name_nonempty"),
+    )
+
+
+class Registration(TimestampMixin, Base):
+    """Durable legal-entity registration identity, not compliance authority."""
+
+    __tablename__ = "registrations"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    legal_entity_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    registration_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    identifier: Mapped[str] = mapped_column(String(255), nullable=False)
+    jurisdiction_code: Mapped[str | None] = mapped_column(String(32))
+    status: Mapped[RegistrationStatus] = mapped_column(
+        Enum(
+            RegistrationStatus,
+            name="registration_status",
+            native_enum=False,
+            create_constraint=True,
+            length=20,
+        ),
+        nullable=False,
+    )
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+
+    legal_entity: Mapped[LegalEntity] = relationship(back_populates="registrations")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["legal_entity_id", "organization_id"],
+            ["legal_entities.id", "legal_entities.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_registrations_legal_entity_organization",
+        ),
+        UniqueConstraint(
+            "legal_entity_id",
+            "registration_type",
+            "identifier",
+            name="uq_registrations_entity_type_identifier",
+        ),
+        CheckConstraint(
+            "length(trim(registration_type)) > 0",
+            name="ck_registrations_type_nonempty",
+        ),
+        CheckConstraint(
+            "length(trim(identifier)) > 0",
+            name="ck_registrations_identifier_nonempty",
+        ),
+        CheckConstraint(
+            "jurisdiction_code IS NULL OR length(trim(jurisdiction_code)) > 0",
+            name="ck_registrations_jurisdiction_nonempty",
+        ),
+        CheckConstraint(
+            "valid_to IS NULL OR valid_from IS NULL OR valid_to >= valid_from",
+            name="ck_registrations_valid_period",
+        ),
+    )
+
+
+class MembershipLegalEntityScope(TimestampMixin, Base):
+    """Explicit legal-entity authority scope for one organization membership."""
+
+    __tablename__ = "membership_legal_entity_scopes"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    membership_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    legal_entity_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+
+    membership: Mapped[OrganizationMembership] = relationship(viewonly=True)
+    legal_entity: Mapped[LegalEntity] = relationship(viewonly=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "organization_id"],
+            ["organization_memberships.id", "organization_memberships.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_legal_entity_scopes_membership_organization",
+        ),
+        ForeignKeyConstraint(
+            ["legal_entity_id", "organization_id"],
+            ["legal_entities.id", "legal_entities.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_legal_entity_scopes_entity_organization",
+        ),
+        UniqueConstraint(
+            "membership_id",
+            "legal_entity_id",
+            name="uq_legal_entity_scopes_membership_entity",
+        ),
     )
 
 

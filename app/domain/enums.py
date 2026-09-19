@@ -6,6 +6,16 @@ class MembershipStatus(str, Enum):
     INACTIVE = "INACTIVE"
 
 
+class LegalEntityStatus(str, Enum):
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
+
+
+class RegistrationStatus(str, Enum):
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
+
+
 class InvoiceStatus(str, Enum):
     RECEIVED = "RECEIVED"
     PROCESSING = "PROCESSING"

@@ -11,6 +11,13 @@ export type SelfOrganizationMembership = {
   organization_name: string;
   status: "ACTIVE" | "INACTIVE";
   permissions: string[];
+  legal_entities: SelfLegalEntity[];
+};
+
+export type SelfLegalEntity = {
+  legal_entity_id: string;
+  name: string;
+  status: "ACTIVE" | "INACTIVE";
 };
 
 export type SelfContext = {

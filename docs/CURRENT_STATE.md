@@ -164,7 +164,7 @@ During M0.3, the local application role `ap_employee_user` was granted the table
 
 During M1.1 migration validation, additional local migration authority was required: `CREATE` on schema `public` and `REFERENCES` on the existing `users` and `organizations` tables. These grants allowed the real Alembic migration path to reach `0008_identity_membership` without stamping or manually creating the M1.1 production tables.
 
-This local privilege configuration is not the intended production security model. A dedicated migration role and a more restricted runtime application role have not yet been implemented. Production database-role separation, least privilege, RLS and PostgreSQL-backed tenant-isolation/security validation remain required work.
+This local privilege configuration is not the intended production security model. A dedicated migration role and a more restricted runtime application role have not yet been implemented. M1.5 now contains source migration `0013_postgresql_tenant_rls` and disposable-database PostgreSQL security tests, but that migration has not been applied to the primary local database and no disposable PostgreSQL URL was available during M1.5 validation. Production database-role separation, least privilege and executed PostgreSQL tenant-isolation/security validation therefore remain required work.
 
 7. Authentication
 
@@ -178,7 +178,7 @@ MUST BUILD further.
 
 8. Tenant Context
 
-Status: PARTIAL
+Status: PARTIAL — validated request tenant binding and M1.5 RLS source implemented
 
 Current API dependency verifies:
 
@@ -189,16 +189,18 @@ user's organization relationship.
 
 M1.1 replaced the legacy user organization authorization relationship with active OrganizationMembership. M1.2 additionally requires explicit organization-role permissions on every current business HTTP route; see section 124.
 
+M1.5 now binds PostgreSQL tenant context only after this active membership check succeeds. The binding uses transaction-local PostgreSQL state and is reapplied to later transactions in the same validated request Session after current service-layer commits/rollbacks. It is not derived from `User.organization_id`, an OIDC organization claim, frontend state or an unchecked organization UUID; see section 131.
+
 This is useful development tenant-scoping behavior.
 
 However:
 
-browser/frontend identity and session handling remain non-production;
+production IdP/deployment configuration remains incomplete;
 the complete Final V1 authority model is absent;
 M1.4 legal-entity scope exists but is not yet integrated into M2+ resource models;
-RLS is absent/unverified;
-cross-tenant database integrity requires strengthening;
-comprehensive cross-tenant security tests are required.
+M1.5 RLS is present in source but live PostgreSQL enforcement is not yet executed/verified;
+bootstrap/identity/authorization and mixed pre-tenant audit tables remain intentionally outside RLS;
+additional tenant relationships introduced by later milestones must receive equivalent integrity and RLS treatment.
 
 MUST BUILD further.
 
@@ -2096,3 +2098,57 @@ Migration `0012_legal_entity_authority` follows `0011_oidc_login_transactions` a
 Validation: focused M1.4 plus identity/membership/RBAC/auth/self-context/migration/schema-alignment suite — 83 passed, 0 failed, with 18 existing dependency/Alembic deprecation warnings. Full backend suite — 246 passed, 0 failed, with 18 warnings. Frontend authenticated-session tests — 12 passed, 0 failed; ESLint, TypeScript `tsc --noEmit` and the Next.js production build passed. Coverage includes explicit active scope, default deny, permission/scope conjunction, inactive membership/entity denial, cross-organization and unknown UUID denial, database rejection of cross-organization scope and Registration relationships, legacy `User.organization_id` and provider/browser claim non-authority, unchanged organization-only RBAC behavior, `/me` filtering, data preservation, ORM/schema agreement and PostgreSQL offline composite-constraint SQL.
 
 Still incomplete: production LegalEntity/Registration/scope administration and its audit trail; frontend organization/legal-entity selection; invoice legal-entity/version integration in M2; all GST/compliance behavior in M7; PostgreSQL RLS and stronger tenant isolation; live PostgreSQL constraint/security validation; migration/runtime database-role separation; production OIDC provider/deployment configuration; service/Employee authority; delegation; and durable material authorization-denial auditing. M9 approval policy, approval limits, segregation of duties and version-bound approval authority remain out of scope. M1 is not complete.
+
+131. M1.5 — PostgreSQL Tenant Isolation & RLS Foundation
+
+Status: IMPLEMENTED IN SOURCE / LIVE DISPOSABLE POSTGRESQL VALIDATION PASSED
+
+M1.5 keeps the existing explicit organization filters, active OrganizationMembership check and M1.2 RBAC. PostgreSQL RLS supplements those controls; it does not replace them. `get_db()` still creates the request Session before tenant authority is known so browser-session, OIDC identity and membership bootstrap can run. Only after `get_tenant_context()` has authenticated the local human, matched the path and `X-Organization-ID` request context and loaded an active server-side membership does it establish database tenant context.
+
+The trusted organization is retained only in that request Session's in-memory metadata. PostgreSQL receives it through `set_config('app.current_organization_id', <validated UUID>, true)`, making the database value transaction-local. A SQLAlchemy transaction-begin hook reapplies the same already-validated organization when current legacy services commit or roll back and then open another transaction in the same request. A Session cannot switch to a different organization. Closing the request Session rolls back any open transaction; transaction-local state is not copied into the pooled connection or another Session. Missing context produces NULL/false policy predicates and therefore fails closed on protected rows.
+
+Migration `0013_postgresql_tenant_rls` follows `0012_legal_entity_authority` and is now the source migration head. It enables and forces RLS, including for the current table owner, and creates one `USING` plus `WITH CHECK` policy on each of these current tenant-owned business/master-data tables:
+
+- `vendors`
+- `invoices`
+- `invoice_documents`
+- `invoice_validations`
+- `invoice_extractions`
+- `invoice_reconciliations`
+- `employees`
+- `ap_work_items`
+- `ap_tasks`
+- `employee_actions`
+- `ap_exceptions`
+- `policies`
+- `registrations`
+
+`FORCE ROW LEVEL SECURITY` is required because M1.6 role separation is not silently bundled here and the current migration/runtime role may own the tables. The live security test explicitly requires the exercising PostgreSQL role to be neither superuser nor `BYPASSRLS`, verifies both ENABLE/FORCE flags and policy predicates from the PostgreSQL catalogs, and then exercises access through that role. M1.5 creates no database roles, grants or role topology.
+
+The migration also replaces current single-column tenant-to-tenant foreign keys with composite `(resource_id, organization_id)` foreign keys for the invoice/vendor/document/validation/extraction/reconciliation graph and the Employee/work-item/task/action/exception graph. Supporting `(id, organization_id)` unique constraints are added to the referenced parents. Existing rows are neither rewritten nor backfilled; PostgreSQL must validate the new constraints and will abort the migration if historical cross-tenant relationships exist. The existing M1.4 Registration and legal-entity-scope relationships remain composite. Assigned human user references are not tied to legacy `User.organization_id`, because active OrganizationMembership—not that legacy column—defines human organization authority.
+
+The following tables remain intentionally outside M1.5 RLS:
+
+- `organizations`, `users`, `organization_memberships`, `external_human_identities`, `browser_sessions` and `oidc_login_transactions`, because authentication and membership discovery must work before tenant selection;
+- `permissions`, `roles`, `role_permissions` and `membership_role_assignments`, plus `legal_entities` and `membership_legal_entity_scopes`, because `GET /api/v1/me` must enumerate the authenticated human's server-side permissions and legal-entity choices across active memberships before one organization is selected;
+- `audit_events`, because the existing table currently mixes organization business audit with browser-session/login evidence created before tenant selection and placed using a legacy organization association. Treating `User.organization_id` as RLS authority would violate the locked security model. No audit read API currently exposes this table, existing application queries remain explicitly scoped where present, and separating pre-tenant authentication evidence from tenant business audit remains future security work;
+- global `permissions` catalog data and other tables without tenant ownership.
+
+No new production authorization mutation or financial action was added, and no audit event was fabricated for setting ephemeral database context. Existing business/security audit behavior is unchanged.
+
+Validation completed for M1.5:
+
+- focused tenant-context, composite-integrity, RLS migration, authorization, legal-entity, invoice and vendor suite: 59 passed, 0 failed, with 5 existing framework/Alembic deprecation warnings;
+- full backend suite: 253 passed, 0 failed, 7 skipped, with 21 existing framework/Alembic deprecation warnings;
+- the initial full backend run had 7 skips because `TEST_DATABASE_URL` was not configured; after an explicit empty disposable PostgreSQL database `ap_employee_m15_rls_test` was created and its identity and emptiness were verified, the dedicated live PostgreSQL RLS suite was executed separately and passed: 7 passed, 0 failed, with 4 existing dependency/Alembic deprecation warnings;
+- PostgreSQL offline migration SQL passed for forward and reverse `0013`, including all 13 policies, ENABLE/FORCE RLS, fail-closed `current_setting(..., true)` predicates, composite foreign keys and non-destructive/no-backfill SQL;
+- SQLite application tests passed for request authority ordering, forged/mismatched organization denial before database binding, bootstrap `/me` behavior, session tenant non-switching, preserved RBAC/legal-entity behavior and representative composite tenant-FK rejection;
+- historical migration-head assertions were advanced to `0013`; migrations `0001` through `0012` were not changed.
+
+Live disposable PostgreSQL validation was subsequently executed successfully against the explicitly created empty database `ap_employee_m15_rls_test` using the existing `ap_employee_user` role. Before execution, the target was verified as `ap_employee_m15_rls_test`, the exercising role was verified as `ap_employee_user`, schema CREATE authority was verified for the disposable public schema, and the target was verified to contain no public tables. The live suite then passed 7 tests with 0 failures and 4 existing dependency/Alembic deprecation warnings. The suite exercised the real Alembic migration chain and PostgreSQL RLS behavior, including verification that the exercising role is neither superuser nor `BYPASSRLS`, ENABLE/FORCE RLS and policy catalog state, own-row access, cross-tenant read/write denial, organization-spoof insert denial, composite cross-tenant relationship rejection, missing-context fail-closed behavior, post-commit rebinding, pooled-connection tenant non-leakage, rollback/error non-leakage, bootstrap access and server-validated membership binding. After the run, the fixture downgraded and cleaned the disposable database; direct inspection confirmed its public table list was empty. The primary local `ap_employee` database was not used or modified by the disposable live validation. Before attempting the primary-local migration, a read-only compatibility preflight checked all 16 relationships that `0013` strengthens with composite tenant foreign keys and found 0 cross-tenant relationships. The application/Alembic target was then explicitly verified as `ap_employee`, separately from `TEST_DATABASE_URL` targeting `ap_employee_m15_rls_test`.
+
+A deliberate primary-local `alembic upgrade head` attempt was subsequently made from `0012_legal_entity_authority` to `0013_postgresql_tenant_rls`. It failed while attempting to drop `invoices_vendor_id_fkey` because the migration was executing as `ap_employee_user`, while `invoices` and most older application tables are owned by `postgres`; PostgreSQL reported `must be owner of table invoices`. Alembic was using PostgreSQL transactional DDL, and the failed migration rolled back cleanly. A subsequent `alembic current` confirmed that the primary local database remains at `0012_legal_entity_authority`. Read-only ownership inspection confirmed mixed historical ownership: most older protected tables are owned by `postgres`, while the newer `registrations` table is owned by `ap_employee_user`. No ownership, role, grant or privilege workaround was applied. This is now an explicit dependency on M1.6 migration/runtime database-role separation rather than a reason to broaden the runtime role's authority.
+
+The checked-in live PostgreSQL suite is deliberately destructive only to an empty disposable database, refuses the documented primary database name and any target containing existing public tables, migrates through the real Alembic chain, and cleans up afterward. When an explicit disposable URL is supplied, it is designed to prove: own-row access; omitted/misstated-filter isolation; cross-tenant UPDATE/DELETE/organization-spoof INSERT denial; composite cross-tenant INSERT rejection; missing-context default deny; same-request post-commit rebinding; sequential pooled tenant isolation; rollback/error non-leakage; bootstrap identity/membership access; server-validated membership binding; FORCE-RLS catalog state; and a non-superuser/non-`BYPASSRLS` exercising role. Until that suite actually passes against PostgreSQL, M1.5 must not be represented as live-validated or production-ready.
+
+M1 remains incomplete. Existing primary-local data has been reviewed for the 16 tenant relationships strengthened by `0013` and no cross-tenant violations were found. Applying `0013` to the primary local database is now blocked on the intended M1.6 migration/runtime database-role separation rather than data compatibility. Required remaining work includes M1.6 migration/runtime database-role separation and deployment-controlled privileges; applying and verifying `0013` through appropriate migration authority after that boundary exists; deciding and implementing the longer-term RLS-safe split for tenant business audit versus pre-tenant authentication evidence; production OIDC/provider/deployment and secrets operations; frontend organization/legal-entity selection; service/Employee authority; delegation; durable material authorization-denial auditing; and later milestone authority such as approval limits, segregation of duties and version-bound approvals.

@@ -479,10 +479,16 @@ class Vendor(TimestampMixin, Base):
         back_populates="vendors"
     )
     invoices: Mapped[list[Invoice]] = relationship(
-        back_populates="vendor"
+        back_populates="vendor",
+        viewonly=True,
     )
 
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_vendors_id_organization",
+        ),
         Index(
             "uq_vendors_organization_name",
             "organization_id",
@@ -508,7 +514,6 @@ class Invoice(TimestampMixin, Base):
     )
     vendor_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("vendors.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -540,28 +545,46 @@ class Invoice(TimestampMixin, Base):
         back_populates="invoices"
     )
     vendor: Mapped[Vendor] = relationship(
-        back_populates="invoices"
+        back_populates="invoices",
+        viewonly=True,
     )
     documents: Mapped[list[InvoiceDocument]] = relationship(
-        back_populates="invoice"
+        back_populates="invoice",
+        viewonly=True,
     )
     validations: Mapped[list[InvoiceValidation]] = relationship(
-        back_populates="invoice"
+        back_populates="invoice",
+        viewonly=True,
     )
     extractions: Mapped[list[InvoiceExtraction]] = relationship(
-        back_populates="invoice"
+        back_populates="invoice",
+        viewonly=True,
     )
     reconciliations: Mapped[list[InvoiceReconciliation]] = relationship(
-        back_populates="invoice"
+        back_populates="invoice",
+        viewonly=True,
     )
     work_items: Mapped[list[APWorkItem]] = relationship(
-        back_populates="invoice"
+        back_populates="invoice",
+        viewonly=True,
     )
     exceptions: Mapped[list[APException]] = relationship(
-        back_populates="invoice"
+        back_populates="invoice",
+        viewonly=True,
     )
 
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_invoices_id_organization",
+        ),
+        ForeignKeyConstraint(
+            ["vendor_id", "organization_id"],
+            ["vendors.id", "vendors.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoices_vendor_organization",
+        ),
         Index(
             "ix_invoices_organization_vendor_number",
             "organization_id",
@@ -587,7 +610,6 @@ class InvoiceDocument(TimestampMixin, Base):
     )
     invoice_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -612,13 +634,26 @@ class InvoiceDocument(TimestampMixin, Base):
         back_populates="documents"
     )
     invoice: Mapped[Invoice] = relationship(
-        back_populates="documents"
+        back_populates="documents",
+        viewonly=True,
     )
     extractions: Mapped[list[InvoiceExtraction]] = relationship(
-        back_populates="document"
+        back_populates="document",
+        viewonly=True,
     )
 
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_invoice_documents_id_organization",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_documents_invoice_organization",
+        ),
         Index(
             "ix_invoice_documents_org_invoice",
             "organization_id",
@@ -643,7 +678,6 @@ class InvoiceValidation(Base):
     )
     invoice_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -672,7 +706,17 @@ class InvoiceValidation(Base):
         back_populates="validations"
     )
     invoice: Mapped[Invoice] = relationship(
-        back_populates="validations"
+        back_populates="validations",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_validations_invoice_organization",
+        ),
     )
 
 
@@ -750,13 +794,11 @@ class InvoiceExtraction(TimestampMixin, Base):
     )
     invoice_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     document_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("invoice_documents.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -791,10 +833,32 @@ class InvoiceExtraction(TimestampMixin, Base):
         back_populates="extractions"
     )
     invoice: Mapped[Invoice] = relationship(
-        back_populates="extractions"
+        back_populates="extractions",
+        viewonly=True,
     )
     document: Mapped[InvoiceDocument] = relationship(
-        back_populates="extractions"
+        back_populates="extractions",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_invoice_extractions_id_organization",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_extractions_invoice_organization",
+        ),
+        ForeignKeyConstraint(
+            ["document_id", "organization_id"],
+            ["invoice_documents.id", "invoice_documents.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_extractions_document_organization",
+        ),
     )
 
 
@@ -814,13 +878,11 @@ class InvoiceReconciliation(Base):
     )
     invoice_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     extraction_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("invoice_extractions.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -843,10 +905,23 @@ class InvoiceReconciliation(Base):
         back_populates="reconciliations"
     )
     invoice: Mapped[Invoice] = relationship(
-        back_populates="reconciliations"
+        back_populates="reconciliations",
+        viewonly=True,
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_reconciliations_invoice_organization",
+        ),
+        ForeignKeyConstraint(
+            ["extraction_id", "organization_id"],
+            ["invoice_extractions.id", "invoice_extractions.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_reconciliations_extraction_organization",
+        ),
         Index(
             "ix_invoice_reconciliations_org_invoice",
             "organization_id",
@@ -911,16 +986,24 @@ class Employee(TimestampMixin, Base):
         back_populates="employees"
     )
     work_items: Mapped[list[APWorkItem]] = relationship(
-        back_populates="employee"
+        back_populates="employee",
+        viewonly=True,
     )
     tasks: Mapped[list[APTask]] = relationship(
-        back_populates="employee"
+        back_populates="employee",
+        viewonly=True,
     )
     actions: Mapped[list[EmployeeAction]] = relationship(
-        back_populates="employee"
+        back_populates="employee",
+        viewonly=True,
     )
 
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_employees_id_organization",
+        ),
         Index(
             "ix_employees_organization_type",
             "organization_id",
@@ -945,13 +1028,11 @@ class APWorkItem(TimestampMixin, Base):
     )
     employee_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("employees.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     invoice_id: Mapped[UUID | None] = mapped_column(
         Uuid,
-        ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -1007,22 +1088,44 @@ class APWorkItem(TimestampMixin, Base):
         back_populates="work_items"
     )
     employee: Mapped[Employee] = relationship(
-        back_populates="work_items"
+        back_populates="work_items",
+        viewonly=True,
     )
     invoice: Mapped[Invoice | None] = relationship(
-        back_populates="work_items"
+        back_populates="work_items",
+        viewonly=True,
     )
     tasks: Mapped[list[APTask]] = relationship(
-        back_populates="work_item"
+        back_populates="work_item",
+        viewonly=True,
     )
     actions: Mapped[list[EmployeeAction]] = relationship(
-        back_populates="work_item"
+        back_populates="work_item",
+        viewonly=True,
     )
     exceptions: Mapped[list[APException]] = relationship(
-        back_populates="work_item"
+        back_populates="work_item",
+        viewonly=True,
     )
 
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_ap_work_items_id_organization",
+        ),
+        ForeignKeyConstraint(
+            ["employee_id", "organization_id"],
+            ["employees.id", "employees.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ap_work_items_employee_organization",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ap_work_items_invoice_organization",
+        ),
         Index(
             "ix_ap_work_items_org_status_priority",
             "organization_id",
@@ -1053,13 +1156,11 @@ class APTask(TimestampMixin, Base):
     )
     work_item_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("ap_work_items.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     employee_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("employees.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -1118,10 +1219,32 @@ class APTask(TimestampMixin, Base):
         back_populates="tasks"
     )
     work_item: Mapped[APWorkItem] = relationship(
-        back_populates="tasks"
+        back_populates="tasks",
+        viewonly=True,
     )
     employee: Mapped[Employee] = relationship(
-        back_populates="tasks"
+        back_populates="tasks",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_ap_tasks_id_organization",
+        ),
+        ForeignKeyConstraint(
+            ["work_item_id", "organization_id"],
+            ["ap_work_items.id", "ap_work_items.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ap_tasks_work_item_organization",
+        ),
+        ForeignKeyConstraint(
+            ["employee_id", "organization_id"],
+            ["employees.id", "employees.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ap_tasks_employee_organization",
+        ),
     )
 
 
@@ -1141,19 +1264,16 @@ class EmployeeAction(TimestampMixin, Base):
     )
     employee_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("employees.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     work_item_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("ap_work_items.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     task_id: Mapped[UUID | None] = mapped_column(
         Uuid,
-        ForeignKey("ap_tasks.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -1215,10 +1335,33 @@ class EmployeeAction(TimestampMixin, Base):
         back_populates="employee_actions"
     )
     employee: Mapped[Employee] = relationship(
-        back_populates="actions"
+        back_populates="actions",
+        viewonly=True,
     )
     work_item: Mapped[APWorkItem] = relationship(
-        back_populates="actions"
+        back_populates="actions",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["employee_id", "organization_id"],
+            ["employees.id", "employees.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_employee_actions_employee_organization",
+        ),
+        ForeignKeyConstraint(
+            ["work_item_id", "organization_id"],
+            ["ap_work_items.id", "ap_work_items.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_employee_actions_work_item_organization",
+        ),
+        ForeignKeyConstraint(
+            ["task_id", "organization_id"],
+            ["ap_tasks.id", "ap_tasks.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_employee_actions_task_organization",
+        ),
     )
 
 
@@ -1238,13 +1381,11 @@ class APException(TimestampMixin, Base):
     )
     work_item_id: Mapped[UUID] = mapped_column(
         Uuid,
-        ForeignKey("ap_work_items.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     invoice_id: Mapped[UUID | None] = mapped_column(
         Uuid,
-        ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -1319,10 +1460,27 @@ class APException(TimestampMixin, Base):
         back_populates="exceptions"
     )
     work_item: Mapped[APWorkItem] = relationship(
-        back_populates="exceptions"
+        back_populates="exceptions",
+        viewonly=True,
     )
     invoice: Mapped[Invoice | None] = relationship(
-        back_populates="exceptions"
+        back_populates="exceptions",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["work_item_id", "organization_id"],
+            ["ap_work_items.id", "ap_work_items.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ap_exceptions_work_item_organization",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ap_exceptions_invoice_organization",
+        ),
     )
 
 

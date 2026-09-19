@@ -7,7 +7,7 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
+from app.db.session import establish_validated_tenant_context, get_db
 from app.api.identity import HumanPrincipal, get_human_principal
 from app.domain.enums import MembershipStatus
 from app.domain.models import OrganizationMembership
@@ -55,4 +55,5 @@ def get_tenant_context(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User is not authorized for the requested organization.",
         )
+    establish_validated_tenant_context(db, membership.organization_id)
     return TenantContext(organization_id=organization_id, user_id=principal.user_id)

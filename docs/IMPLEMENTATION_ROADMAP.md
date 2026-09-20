@@ -1390,6 +1390,45 @@ bank reference;
 priority;
 holds;
 evidence.
+
+127.1 AP Payment Scenario Engine / Control Twin
+
+Build a bounded, deterministic payment-decision simulation capability on top of authoritative payment-readiness, prioritization, policy and compliance facts.
+
+Support Final V1 scenarios such as:
+
+simulating payment of one or more invoices on a different date;
+bounded payment deferral;
+bounded cash-preservation targets over a defined period;
+comparison of alternative payment timing choices.
+
+Scenario evaluation should calculate supported consequences including:
+
+amount potentially deferred;
+affected invoices;
+newly overdue invoices;
+MSE/MSME or other supported deadline conflicts;
+lost early-payment discounts;
+payment-policy conflicts;
+critical-vendor restrictions;
+blocked or unsafe recommendations;
+cases requiring human review.
+
+Persist the simplest robust version-aware representation needed for reproducibility, drill-down, evidence and stale-result detection, such as:
+
+PaymentScenario
+PaymentScenarioResult
+
+Scenario inputs and results must be tied to the authoritative invoice, policy, compliance and engine versions used for the calculation.
+
+Scenario generation is read-only decision support with respect to real AP financial state. It must not modify invoice payment readiness, approvals, accounting postings, real PaymentProposals or payment state.
+
+The deterministic domain engine owns financial and control calculations. An LLM may later translate authorized natural-language requests into structured scenario parameters or explain deterministic results, but must not invent scenario calculations or authoritative facts.
+
+Scenario access must respect organization and legal-entity scope, RBAC, tenant isolation and applicable data-access authority.
+
+Do not expand Final V1 into general treasury management, general cash-flow forecasting, bank-balance forecasting, autonomous payment scheduling or authorization, supplier-risk prediction or dynamic discount negotiation.
+
 128. Payment Authorization
 
 Actual release of customer funds remains human-authorized.
@@ -1409,10 +1448,13 @@ holds;
 priorities;
 proposal details;
 MSME urgency;
-explanation.
+explanation;
+bounded payment-scenario input and results;
+scenario consequence summary with invoice-level drill-down;
+scenario evidence and stale-result indication.
 131. M11 Acceptance Criteria
 
-M11 is complete when the system can determine whether an invoice is safely payment-ready, explain why, prioritize it, prepare a controlled proposal, and preserve human payment authorization.
+M11 is complete when the system can determine whether an invoice is safely payment-ready, explain why, prioritize it, prepare a controlled proposal, simulate supported payment-timing scenarios with reproducible invoice-level consequences and evidence, detect stale scenario results, and preserve human payment authorization.
 
 M12 — AP Command Center & Conversational Employee
 132. Objective

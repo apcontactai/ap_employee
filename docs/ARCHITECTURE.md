@@ -347,7 +347,14 @@ Responsible for:
 payment readiness;
 prioritization;
 payment proposals;
-payment holds.
+payment holds;
+bounded AP payment-scenario simulation;
+deterministic scenario consequence calculation;
+scenario staleness and evidence traceability.
+
+The payment-scenario capability is decision support only. Scenario execution must not mutate actual invoice, approval, accounting, payment-readiness or payment-proposal state.
+
+Natural-language requests may be translated into structured scenario parameters, but authoritative financial, policy and compliance consequences are calculated by deterministic domain logic.
 
 Actual funds release remains human-authorized in Final V1.
 
@@ -457,6 +464,8 @@ Communication
 
 AccountingPosting
 PaymentProposal
+PaymentScenario
+PaymentScenarioResult
 
 IntegrationConnection
 IntegrationOperation

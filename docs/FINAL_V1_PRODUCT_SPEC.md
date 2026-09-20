@@ -860,6 +860,89 @@ BLOCKED
 
 Every recommendation needs a reason.
 
+33.1 AP Payment Scenario Engine / Control Twin
+
+Final V1 should provide a bounded payment-decision simulation capability that allows authorized users to evaluate the consequences of hypothetical AP payment timing decisions before any real financial action occurs.
+
+The capability is decision support only.
+
+It must not:
+
+release funds;
+change actual payment state;
+change invoice payment-readiness state merely because a scenario was generated;
+modify an approval;
+modify an accounting posting;
+modify a real PaymentProposal;
+bypass a hold, compliance control, policy or authorization requirement;
+silently convert a simulated recommendation into an executable payment action.
+
+Supported Final V1 scenarios should include:
+
+simulating payment of one or more invoices on a different date;
+evaluating bounded payment deferral;
+evaluating a bounded cash-preservation target over a defined period;
+comparing the consequences of alternative payment timing choices.
+
+Scenario calculations should use authoritative, version-aware AP facts where applicable, including:
+
+invoice amount;
+legal entity;
+payment terms;
+due date;
+overdue status;
+early-payment discount and expiry;
+MSE/MSME payment deadline;
+payment-readiness state;
+approval state;
+accounting state where relevant;
+holds and unresolved exceptions;
+fraud/compliance restrictions;
+vendor/payment policy;
+configured vendor criticality;
+other supported deterministic payment constraints.
+
+The deterministic engine should calculate consequences such as:
+
+amount potentially deferred;
+affected invoices;
+newly overdue invoices;
+deadline or compliance conflicts;
+lost early-payment discounts;
+payment-policy conflicts;
+critical-vendor restrictions;
+invoices that cannot be safely recommended for the proposed scenario;
+cases requiring human review.
+
+Aggregate scenario results must remain drillable to the exact affected invoices, source facts, policy/compliance results and evidence that produced them.
+
+Scenario results must be reproducible and traceable to the authoritative input versions, policy/rule versions and relevant engine versions used for the calculation. A scenario must be identifiable as stale when authoritative inputs on which it depends have changed.
+
+Natural-language interaction may translate an authorized user's request into structured scenario parameters and may explain deterministic results. The LLM must not invent invoice facts, financial calculations, compliance outcomes or policy consequences.
+
+Scenario access must respect organization and legal-entity scope, RBAC, tenant isolation and applicable data-access authority. A scenario may not expose or aggregate invoices the requesting principal is not authorized to access.
+
+Final V1 does not expand this capability into:
+
+general treasury management;
+general cash-flow forecasting;
+bank-balance forecasting;
+autonomous payment scheduling;
+autonomous payment authorization;
+supplier-risk prediction;
+dynamic discount negotiation;
+optimization using unsupported or speculative financial assumptions.
+
+The purpose is to answer bounded AP questions such as:
+
+"What happens if we pay Vendor X five days later?"
+
+"How much of this week's payment-ready amount could potentially be deferred without violating the supported configured controls?"
+
+"Preserve approximately Rs. 75 lakh this week and show the AP consequences."
+
+Every scenario recommendation must preserve human consequential authority and provide reasons and evidence.
+
 34. Payment Boundary
 
 Autonomous release of customer funds is not required for Final V1.

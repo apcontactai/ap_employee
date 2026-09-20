@@ -504,6 +504,33 @@ payment-related work.
 
 Actual release of money requires appropriate human authorization outside or through a controlled authorized payment process.
 
+26.1 Payment Scenario Authority & Isolation
+
+Payment-scenario generation is decision support, not payment authority.
+
+Generating, viewing or comparing a scenario must not itself:
+
+release funds;
+change payment state;
+change invoice payment-readiness state;
+modify approvals;
+modify accounting postings;
+modify real payment proposals;
+remove or bypass holds;
+grant authority to execute the scenario recommendation.
+
+Authorization applies to the underlying data used by the scenario, not merely to the scenario request or aggregate result.
+
+A principal may only simulate, aggregate, inspect or receive scenario consequences for invoices and related data that the principal is authorized to access within the applicable organization and legal-entity scope.
+
+Scenario aggregation must not become a side channel for discovering unauthorized invoice counts, amounts, vendors, payment timing, compliance exposure or other protected information.
+
+Natural-language scenario requests are subject to the same RBAC, tenant, legal-entity and resource authorization as equivalent structured API requests. The LLM cannot broaden the authorized dataset or select inaccessible records.
+
+Scenario results must preserve sufficient version and evidence references to establish which authorized facts, policy/rule versions and deterministic engine versions produced the result. Stale results must not be represented as current authoritative payment guidance.
+
+A simulated recommendation does not create authorization for a consequential action. Any later payment preparation, approval, export or authorization must pass its normal current-state security, policy and authority checks independently.
+
 27. Bank-Change Authority
 
 Vendor bank changes are high-risk.

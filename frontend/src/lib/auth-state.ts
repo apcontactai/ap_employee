@@ -1,5 +1,6 @@
 import type {
   SelfContext,
+  SelfLegalEntity,
   SelfOrganizationMembership,
 } from "./api";
 
@@ -13,6 +14,41 @@ export type OrganizationContext =
       kind: "selection_required";
       memberships: SelfOrganizationMembership[];
     };
+
+export type LegalEntityContext =
+  | {
+      kind: "selected";
+      legalEntity: SelfLegalEntity;
+    }
+  | { kind: "none" }
+  | {
+      kind: "selection_required";
+      legalEntities: SelfLegalEntity[];
+    };
+
+export function deriveLegalEntityContext(
+  membership: SelfOrganizationMembership,
+): LegalEntityContext {
+  const activeLegalEntities = membership.legal_entities.filter(
+    (legalEntity) => legalEntity.status === "ACTIVE",
+  );
+
+  if (activeLegalEntities.length === 1) {
+    return {
+      kind: "selected",
+      legalEntity: activeLegalEntities[0],
+    };
+  }
+
+  if (activeLegalEntities.length === 0) {
+    return { kind: "none" };
+  }
+
+  return {
+    kind: "selection_required",
+    legalEntities: activeLegalEntities,
+  };
+}
 
 export function deriveOrganizationContext(
   self: SelfContext,

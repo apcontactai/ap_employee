@@ -11,7 +11,11 @@ import {
   safeLocalReturnPath,
   subscribeToAuthenticationFailure,
 } from "./api.ts";
-import { deriveOrganizationContext, userInitials } from "./auth-state.ts";
+import {
+  deriveLegalEntityContext,
+  deriveOrganizationContext,
+  userInitials,
+} from "./auth-state.ts";
 
 const originalFetch = globalThis.fetch;
 
@@ -250,4 +254,63 @@ test("organization context refuses to select zero or multiple memberships", () =
   assert.equal(noMembership.kind, "none");
   assert.equal(multiple.kind, "selection_required");
   assert.equal(multiple.memberships.length, 2);
+});
+test("legal entity context selects exactly one active legal entity", () => {
+  const context = deriveLegalEntityContext({
+    membership_id: "membership-1",
+    organization_id: "organization-1",
+    organization_name: "Acme India",
+    status: "ACTIVE",
+    permissions: [],
+    legal_entities: [
+      {
+        legal_entity_id: "legal-entity-1",
+        name: "Acme India Pvt Ltd",
+        status: "ACTIVE",
+      },
+      {
+        legal_entity_id: "legal-entity-inactive",
+        name: "Acme India Legacy",
+        status: "INACTIVE",
+      },
+    ],
+  });
+
+  assert.equal(context.kind, "selected");
+  assert.equal(context.legalEntity.legal_entity_id, "legal-entity-1");
+});
+
+test("legal entity context refuses to select zero or multiple active legal entities", () => {
+  const baseMembership = {
+    membership_id: "membership-1",
+    organization_id: "organization-1",
+    organization_name: "Acme India",
+    status: "ACTIVE",
+    permissions: [],
+  };
+
+  const none = deriveLegalEntityContext({
+    ...baseMembership,
+    legal_entities: [],
+  });
+
+  const multiple = deriveLegalEntityContext({
+    ...baseMembership,
+    legal_entities: [
+      {
+        legal_entity_id: "legal-entity-1",
+        name: "Acme India Pvt Ltd",
+        status: "ACTIVE",
+      },
+      {
+        legal_entity_id: "legal-entity-2",
+        name: "Acme Services Pvt Ltd",
+        status: "ACTIVE",
+      },
+    ],
+  });
+
+  assert.equal(none.kind, "none");
+  assert.equal(multiple.kind, "selection_required");
+  assert.equal(multiple.legalEntities.length, 2);
 });

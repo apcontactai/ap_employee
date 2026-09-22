@@ -20,7 +20,9 @@ import {
   type SelfOrganizationMembership,
 } from "../lib/api";
 import {
+  deriveLegalEntityContext,
   deriveOrganizationContext,
+  type LegalEntityContext,
   type OrganizationContext,
 } from "../lib/auth-state";
 
@@ -34,6 +36,7 @@ type AuthContextValue = {
   status: AuthenticationStatus;
   self: SelfContext | null;
   organization: OrganizationContext | null;
+  legalEntity: LegalEntityContext | null;
   message: string | null;
   retry: () => Promise<void>;
   login: () => void;
@@ -132,17 +135,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => (self ? deriveOrganizationContext(self) : null),
     [self],
   );
+  const legalEntity = useMemo(
+    () =>
+      organization?.kind === "selected"
+        ? deriveLegalEntityContext(organization.membership)
+        : null,
+    [organization],
+  );
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       self,
       organization,
+      legalEntity,
       message,
       retry,
       login,
       logout,
     }),
-    [status, self, organization, message, retry, login, logout],
+    [status, self, organization, legalEntity, message, retry, login, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

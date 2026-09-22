@@ -2174,3 +2174,24 @@ A separate empty disposable PostgreSQL database `ap_employee_test`, owned by `ap
 Final backend validation with the disposable PostgreSQL target enabled collected 265 tests and passed all 265 with zero skips and 25 existing framework/Alembic deprecation warnings.
 
 This completes the primary-local M1.6 database-role deployment and validation scope and resolves the pending M1.5 primary-local `0013` deployment blocker. It does not represent production deployment or production readiness. Production credentials and deployment-controlled administration, provider configuration, secrets operations, and later milestone authority/security work remain separate.
+
+133. Roadmap §18 — Initial Frontend Authentication
+
+Status: IMPLEMENTED / FRONTEND TEST AND PRODUCTION-BUILD VALIDATED
+
+The frontend now derives its application identity and organization context from the authenticated backend browser session and `GET /api/v1/me` response rather than from public/mock user or organization configuration. Existing browser-session handling distinguishes unauthenticated, authorization-denied, and backend-unavailable states; browser callers cannot establish authority by supplying development/bearer identity headers; unsafe cookie-authenticated requests follow the existing CSRF contract.
+
+Organization context continues to fail safely: exactly one active organization membership may be selected automatically, zero active memberships produce no organization context, and multiple active memberships require explicit future selection rather than silently choosing one.
+
+Roadmap §18 now also has basic legal-entity context derived only from the already selected authenticated organization membership. Inactive legal entities are excluded. Exactly one active legal entity may be selected automatically, zero active legal entities produce no legal-entity selection, and multiple active legal entities produce `selection_required`; the frontend does not arbitrarily choose among them. No legal-entity authority is derived across multiple organizations.
+
+This milestone does not add organization or legal-entity selector UI and does not broaden backend authorization. Explicit multi-organization or multi-legal-entity selection remains future UI work where required. Backend membership, RBAC, legal-entity scope, tenant isolation, and RLS remain the authority boundaries.
+
+Validation completed for roadmap §18:
+
+- authenticated-session/auth-state frontend suite: 14 passed, 0 failed, 0 skipped;
+- Next.js optimized production build completed successfully, including TypeScript validation and static-page generation;
+- tracked frontend source contains no `NEXT_PUBLIC_ORGANIZATION_ID`, `NEXT_PUBLIC_USER_ID`, or `NEXT_PUBLIC_LEGAL_ENTITY` authority configuration references;
+- `git diff --check` reported no patch/whitespace errors; only the existing Windows LF-to-CRLF working-copy warnings were emitted.
+
+Roadmap §18 is complete in source and local validation. M1 is not yet being declared complete here; roadmap §19 acceptance criteria remain the next explicit validation gate.

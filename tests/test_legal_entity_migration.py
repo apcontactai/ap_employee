@@ -114,7 +114,9 @@ def test_postgresql_offline_sql_has_composite_tenant_constraints(monkeypatch):
         script.get_revision("0012_legal_entity_authority").down_revision
         == "0011_oidc_login_transactions"
     )
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/never_connect")
+    monkeypatch.setenv(
+        "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
+    )
     get_settings.cache_clear()
     try:
         output = StringIO()

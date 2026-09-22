@@ -66,7 +66,9 @@ def test_postgresql_offline_browser_session_sql_and_single_head(monkeypatch):
     assert script.get_heads() == ["0013_postgresql_tenant_rls"]
     assert script.get_revision("0010_browser_sessions").down_revision == "0009_rbac_foundation"
 
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/never_connect")
+    monkeypatch.setenv(
+        "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
+    )
     get_settings.cache_clear()
     try:
         output = StringIO()

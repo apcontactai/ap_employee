@@ -265,8 +265,8 @@ def upgrade() -> None:
             f"USING ({tenant_expression}) WITH CHECK ({tenant_expression})"
         )
         op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
-        # The current migration/runtime role owns today's tables. FORCE makes
-        # RLS effective for that owner without introducing M1.6 role topology.
+        # FORCE keeps RLS effective for table owners as well as the restricted
+        # runtime role. M1.6 supplies role topology outside this migration.
         op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
 
 

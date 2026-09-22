@@ -31,7 +31,7 @@ def test_postgresql_offline_rls_and_relational_hardening_sql(monkeypatch):
     )
 
     monkeypatch.setenv(
-        "DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
+        "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
     )
     get_settings.cache_clear()
     try:

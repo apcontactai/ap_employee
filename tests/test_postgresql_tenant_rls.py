@@ -91,8 +91,8 @@ def postgresql_engine() -> Engine:
             f"found tables: {sorted(existing)}"
         )
 
-    previous_database_url = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+    previous_migration_database_url = os.environ.get("MIGRATION_DATABASE_URL")
+    os.environ["MIGRATION_DATABASE_URL"] = TEST_DATABASE_URL
     get_settings.cache_clear()
     config = Config("alembic.ini")
     try:
@@ -103,10 +103,10 @@ def postgresql_engine() -> Engine:
         with engine.begin() as connection:
             connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         engine.dispose()
-        if previous_database_url is None:
-            os.environ.pop("DATABASE_URL", None)
+        if previous_migration_database_url is None:
+            os.environ.pop("MIGRATION_DATABASE_URL", None)
         else:
-            os.environ["DATABASE_URL"] = previous_database_url
+            os.environ["MIGRATION_DATABASE_URL"] = previous_migration_database_url
         get_settings.cache_clear()
 
 

@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 class Settings(BaseSettings):
@@ -41,6 +43,7 @@ class Settings(BaseSettings):
     browser_session_cookie_samesite: str = "lax"
     browser_session_lifetime_seconds: int = 8 * 60 * 60
     database_url: str = "postgresql+psycopg://localhost:5432/ap_employee"
+    migration_database_url: SecretStr | None = None
     document_storage_root: Path = Path("data/documents")
     max_document_size_bytes: int = 20 * 1024 * 1024
     gemini_api_key: SecretStr | None = None
@@ -56,6 +59,27 @@ class Settings(BaseSettings):
                 "DATABASE_URL must use PostgreSQL outside the test environment"
             )
 
+        return value
+
+    @field_validator("migration_database_url")
+    @classmethod
+    def require_postgres_migration_url(
+        cls, value: SecretStr | None,
+    ) -> SecretStr | None:
+        if value is None:
+            return None
+
+        raw_url = value.get_secret_value()
+        if not raw_url.strip():
+            raise ValueError("MIGRATION_DATABASE_URL cannot be blank.")
+        try:
+            backend = make_url(raw_url).get_backend_name()
+        except ArgumentError as error:
+            raise ValueError(
+                "MIGRATION_DATABASE_URL must be a valid PostgreSQL SQLAlchemy URL."
+            ) from error
+        if backend != "postgresql":
+            raise ValueError("MIGRATION_DATABASE_URL must use PostgreSQL.")
         return value
 
     @field_validator("oidc_allowed_algorithms")
@@ -225,6 +249,16 @@ class Settings(BaseSettings):
     @property
     def browser_session_cookie_secure(self) -> bool:
         return self.app_environment not in {"development", "testing"}
+
+    def require_migration_database_url(self) -> str:
+        """Return migration authority configuration only at migration boundaries."""
+
+        if self.migration_database_url is None:
+            raise RuntimeError(
+                "MIGRATION_DATABASE_URL is required for Alembic migrations; "
+                "DATABASE_URL is runtime-only and is not used as a fallback."
+            )
+        return self.migration_database_url.get_secret_value()
 
 
 @lru_cache

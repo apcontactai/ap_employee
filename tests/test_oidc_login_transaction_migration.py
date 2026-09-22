@@ -51,7 +51,9 @@ def test_postgresql_offline_oidc_login_sql_and_single_head(monkeypatch):
         script.get_revision("0011_oidc_login_transactions").down_revision
         == "0010_browser_sessions"
     )
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/never_connect")
+    monkeypatch.setenv(
+        "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
+    )
     get_settings.cache_clear()
     try:
         output = StringIO()

@@ -148,7 +148,9 @@ def test_migration_backfill_and_downgrade_in_memory():
 
 
 def test_postgresql_offline_sql(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/never_connect")
+    monkeypatch.setenv(
+        "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
+    )
     get_settings.cache_clear()
     try:
         output = StringIO()

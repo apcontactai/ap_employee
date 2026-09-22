@@ -69,7 +69,10 @@ def test_create_all_json_default_for_raw_insert(api_context, seeded_tenant):
 
 
 def test_forward_and_reverse_sql_only_rename(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/ap_employee_m04_clean")
+    monkeypatch.setenv(
+        "MIGRATION_DATABASE_URL",
+        "postgresql+psycopg://localhost/ap_employee_m04_clean",
+    )
     from app.core.config import get_settings
     get_settings.cache_clear()
     try:

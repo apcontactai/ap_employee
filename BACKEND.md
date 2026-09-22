@@ -9,13 +9,22 @@ No cloud storage, AI provider, queue, or frontend is required. Document uploads 
 
 ## Configuration
 
-Set these environment variables before running the application or migrations:
+Set these environment variables as applicable:
 
-- `DATABASE_URL` — PostgreSQL SQLAlchemy URL, for example `postgresql+psycopg://<user>:<password>@localhost:5432/ap_employee`
+- `DATABASE_URL` — restricted application-runtime PostgreSQL SQLAlchemy URL, for example `postgresql+psycopg://<runtime-user>:<password>@localhost:5432/ap_employee`
+- `MIGRATION_DATABASE_URL` — dedicated schema/migration PostgreSQL SQLAlchemy URL required by Alembic, for example `postgresql+psycopg://<migration-user>:<password>@localhost:5432/ap_employee`; Alembic never falls back to `DATABASE_URL`
 - `DOCUMENT_STORAGE_ROOT` — optional local directory for uploaded files; defaults to `data/documents`
 - `MAX_DOCUMENT_SIZE_BYTES` — optional maximum upload size; defaults to 20 MiB
 
 Do not put real credentials in this file or in source control.
+See `docs/DATABASE_ROLES.md` for the manual administrative role setup and
+ownership-normalization procedure. Application startup does not require or use
+`MIGRATION_DATABASE_URL`.
+
+New migration-owned tables and sequences receive no automatic runtime access.
+The migration introducing an object must explicitly grant only the operations
+its runtime behavior requires. The current schema uses application-generated
+UUID identifiers and does not require sequence privileges.
 
 ## Run locally
 
@@ -23,8 +32,9 @@ Do not put real credentials in this file or in source control.
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 py -m pip install -e ".[dev]"
-$env:DATABASE_URL = "postgresql+psycopg://<user>:<password>@localhost:5432/ap_employee"
+$env:MIGRATION_DATABASE_URL = "postgresql+psycopg://<migration-user>:<password>@localhost:5432/ap_employee"
 alembic upgrade head
+$env:DATABASE_URL = "postgresql+psycopg://<runtime-user>:<password>@localhost:5432/ap_employee"
 uvicorn app.main:app --reload
 ```
 
@@ -40,5 +50,8 @@ Organization and user provisioning are not API features of this increment. Creat
 py -m pytest
 ```
 
-Tests use an explicitly isolated in-memory SQLite database only to run quickly without a local PostgreSQL service. The application and Alembic configuration require PostgreSQL outside the test environment.
-
+Most tests use an explicitly isolated in-memory SQLite database to run quickly
+without a local PostgreSQL service. PostgreSQL-specific RLS tests run only when
+an explicit, safe `TEST_DATABASE_URL` identifies an empty disposable database;
+the test fixture supplies that already-validated URL to Alembic as
+`MIGRATION_DATABASE_URL` and never substitutes `DATABASE_URL`.

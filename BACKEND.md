@@ -40,7 +40,33 @@ uvicorn app.main:app --reload
 
 The health endpoint is `GET /health`; interactive API documentation is available at `/docs`.
 
-The current API uses `X-Organization-ID` and `X-User-ID` headers as a temporary development tenant context. The user must belong to the requested organization. This is deliberately not production authentication and must not be exposed as an internet-facing authorization mechanism.
+Production/staging human identity comes from server-validated OIDC credentials,
+either directly as a bearer token or through the opaque browser session created
+by the provider-neutral OIDC Authorization Code + PKCE login flow. The backend
+maps the validated issuer/subject pair to an existing local user and derives
+authority from current server-side membership and RBAC records. If the required
+OIDC browser configuration is absent, login fails closed with service
+unavailable; a production identity provider has not been configured or
+end-to-end validated merely by running this repository locally.
+
+Browser clients start login at `GET /api/v1/auth/login`, bootstrap authenticated
+state from `GET /api/v1/me`, obtain CSRF material from `GET /api/v1/auth/csrf`
+for unsafe cookie-authenticated requests, and revoke the current session with
+`POST /api/v1/auth/logout`.
+
+`X-User-ID` is only a development/testing adapter. It is disabled by default,
+requires `DEVELOPMENT_AUTH_ENABLED=true`, is rejected outside development and
+testing even if the flag is set, and cannot be combined with bearer or browser
+credentials. It is never production authentication.
+
+Organization-scoped business routes require the same organization UUID in the
+route and `X-Organization-ID`. The header selects request context only: active
+membership, permission grants, resource scope and database tenant context are
+verified server-side. Repeated raw `Authorization`, `X-User-ID`, or
+`X-Organization-ID` fields are rejected as ambiguous before authority is
+established. The authenticated frontend binds both the route prefix and the
+single organization header to the sole selected active `/me` membership rather
+than accepting caller-supplied authority headers.
 
 Organization and user provisioning are not API features of this increment. Create them through controlled local administration before calling tenant-scoped vendor or invoice endpoints.
 

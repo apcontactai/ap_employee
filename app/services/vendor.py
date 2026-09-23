@@ -5,8 +5,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.audit.service import record_audit_event
+from app.audit.service import allowed_human_authorization_metadata, record_audit_event
 from app.domain.models import Vendor
+from app.domain.permissions import PermissionCode as P
 from app.services.errors import ResourceNotFoundError
 
 
@@ -32,6 +33,7 @@ def create_vendor(
         event_type="vendor.created",
         entity_type="vendor",
         entity_id=vendor.id,
+        metadata=allowed_human_authorization_metadata(P.VENDOR_CREATE),
     )
     db.commit()
     db.refresh(vendor)
@@ -58,4 +60,3 @@ def get_vendor(db: Session, *, organization_id: UUID, vendor_id: UUID) -> Vendor
     if vendor is None:
         raise ResourceNotFoundError("Vendor not found in this organization.")
     return vendor
-

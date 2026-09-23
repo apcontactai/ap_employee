@@ -16,7 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import InvoiceExtractionService
-from app.api.deps import TenantContext, require_permissions
+from app.api.deps import (
+    TenantContext,
+    require_material_permissions,
+    require_permissions,
+)
 from app.domain.permissions import PermissionCode as P
 from app.db.session import get_db
 from app.domain.models import InvoiceDocument, InvoiceExtraction
@@ -299,7 +303,17 @@ def update_invoice_after_review_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     payload: InvoiceReviewUpdate,
-    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_CORRECT))],
+    tenant: Annotated[
+        TenantContext,
+        Depends(
+            require_material_permissions(
+                P.INVOICE_CORRECT,
+                action="invoice.correct",
+                attempted_entity_type="invoice",
+                attempted_entity_id_parameter="invoice_id",
+            )
+        ),
+    ],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     """
@@ -527,7 +541,17 @@ def ready_for_approval_endpoint(
 def approve_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(require_permissions(P.APPROVAL_DECIDE))],
+    tenant: Annotated[
+        TenantContext,
+        Depends(
+            require_material_permissions(
+                P.APPROVAL_DECIDE,
+                action="invoice.approve",
+                attempted_entity_type="invoice",
+                attempted_entity_id_parameter="invoice_id",
+            )
+        ),
+    ],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
@@ -557,7 +581,17 @@ def approve_invoice_workflow_endpoint(
 def complete_invoice_workflow_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_COMPLETE))],
+    tenant: Annotated[
+        TenantContext,
+        Depends(
+            require_material_permissions(
+                P.INVOICE_COMPLETE,
+                action="invoice.complete",
+                attempted_entity_type="invoice",
+                attempted_entity_id_parameter="invoice_id",
+            )
+        ),
+    ],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:

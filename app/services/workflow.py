@@ -5,13 +5,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.audit.service import record_audit_event
+from app.audit.service import allowed_human_authorization_metadata, record_audit_event
 from app.domain.enums import ExtractionStatus, InvoiceStatus
 from app.domain.models import (
     Invoice,
     InvoiceExtraction,
     InvoiceReconciliation,
 )
+from app.domain.permissions import PermissionCode as P
 from app.services.errors import InvalidInvoiceStatusTransition
 from app.services.invoice import get_invoice
 from app.services.invoice_status import transition_invoice_status
@@ -206,6 +207,7 @@ class InvoiceWorkflowService:
                 metadata={
                     "previous_status": previous_status.value,
                     "new_status": InvoiceStatus.APPROVED.value,
+                    **allowed_human_authorization_metadata(P.APPROVAL_DECIDE),
                 },
             )
 
@@ -263,6 +265,7 @@ class InvoiceWorkflowService:
                     "new_status": InvoiceStatus.COMPLETED.value,
                     "financial_posting_performed": False,
                     "payment_performed": False,
+                    **allowed_human_authorization_metadata(P.INVOICE_COMPLETE),
                 },
             )
 

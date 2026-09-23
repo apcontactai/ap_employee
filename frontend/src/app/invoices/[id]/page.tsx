@@ -8,8 +8,7 @@ import {
 } from "react";
 import { useParams } from "next/navigation";
 import AppShell from "../../AppShell";
-import { useRequiredOrganization } from "../../AuthProvider";
-import { apiFetch } from "../../../lib/api";
+import { useOrganizationApi } from "../../AuthProvider";
 
 type InvoiceStatus =
   | "Received"
@@ -593,7 +592,7 @@ function TimelineItem({
 
 export default function InvoiceDetailPage() {
   const params = useParams();
-  const organizationId = useRequiredOrganization().organization_id;
+  const organizationApi = useOrganizationApi();
 
   const rawId = Array.isArray(params?.id)
     ? params.id[0]
@@ -636,12 +635,12 @@ export default function InvoiceDetailPage() {
       invoices,
       vendors,
     ] = await Promise.all([
-      apiFetch<ApiInvoice[]>(
-        `/api/v1/organizations/${organizationId}/invoices?limit=100`,
+      organizationApi.fetch<ApiInvoice[]>(
+        "/invoices?limit=100",
       ),
 
-      apiFetch<ApiVendor[]>(
-        `/api/v1/organizations/${organizationId}/vendors`,
+      organizationApi.fetch<ApiVendor[]>(
+        "/vendors",
       ),
     ]);
 
@@ -694,8 +693,8 @@ export default function InvoiceDetailPage() {
 
     try {
       const latestExtraction =
-        await apiFetch<ApiInvoiceExtraction>(
-          `/api/v1/organizations/${organizationId}/invoices/${apiInvoice.id}/extraction`,
+        await organizationApi.fetch<ApiInvoiceExtraction>(
+          `/invoices/${apiInvoice.id}/extraction`,
         );
 
       setExtraction(
@@ -739,12 +738,12 @@ export default function InvoiceDetailPage() {
           invoices,
           vendors,
         ] = await Promise.all([
-          apiFetch<ApiInvoice[]>(
-            `/api/v1/organizations/${organizationId}/invoices?limit=100`,
+          organizationApi.fetch<ApiInvoice[]>(
+            "/invoices?limit=100",
           ),
 
-          apiFetch<ApiVendor[]>(
-            `/api/v1/organizations/${organizationId}/vendors`,
+          organizationApi.fetch<ApiVendor[]>(
+            "/vendors",
           ),
         ]);
 
@@ -801,8 +800,8 @@ export default function InvoiceDetailPage() {
 
         try {
           const latestExtraction =
-            await apiFetch<ApiInvoiceExtraction>(
-              `/api/v1/organizations/${organizationId}/invoices/${apiInvoice.id}/extraction`,
+            await organizationApi.fetch<ApiInvoiceExtraction>(
+              `/invoices/${apiInvoice.id}/extraction`,
             );
 
           if (!cancelled) {
@@ -826,8 +825,8 @@ export default function InvoiceDetailPage() {
 
             try {
               const result =
-                await apiFetch<ApiReconciliation>(
-                  `/api/v1/organizations/${organizationId}/invoices/${apiInvoice.id}/reconciliation?extraction_id=${encodeURIComponent(latestExtraction.id)}`,
+                await organizationApi.fetch<ApiReconciliation>(
+                  `/invoices/${apiInvoice.id}/reconciliation?extraction_id=${encodeURIComponent(latestExtraction.id)}`,
                   {
                     method: "POST",
                   },
@@ -911,7 +910,7 @@ export default function InvoiceDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [rawId, organizationId]);
+  }, [rawId, organizationApi]);
 
   async function runWorkflowAction(
     action:
@@ -933,13 +932,13 @@ export default function InvoiceDetailPage() {
 
     try {
       const endpointMap = {
-        process: `/api/v1/organizations/${organizationId}/invoices/${invoice.id}/workflow/process`,
-        approve: `/api/v1/organizations/${organizationId}/invoices/${invoice.id}/workflow/approve`,
-        complete: `/api/v1/organizations/${organizationId}/invoices/${invoice.id}/workflow/complete`,
-        restart: `/api/v1/organizations/${organizationId}/invoices/${invoice.id}/workflow/restart`,
-      };
+        process: `/invoices/${invoice.id}/workflow/process`,
+        approve: `/invoices/${invoice.id}/workflow/approve`,
+        complete: `/invoices/${invoice.id}/workflow/complete`,
+        restart: `/invoices/${invoice.id}/workflow/restart`,
+      } as const;
 
-      await apiFetch<unknown>(
+      await organizationApi.fetch<unknown>(
         endpointMap[action],
         {
           method: "POST",

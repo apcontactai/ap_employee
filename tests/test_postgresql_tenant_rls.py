@@ -22,10 +22,19 @@ from sqlalchemy.pool import QueuePool
 
 from app.api.deps import get_tenant_context
 from app.api.identity import HumanPrincipal
+from app.audit.service import persist_material_authorization_denial
 from app.core.config import get_settings
 from app.db.session import establish_validated_tenant_context
 from app.domain.enums import MembershipStatus
-from app.domain.models import Invoice, Organization, OrganizationMembership, User, Vendor
+from app.domain.models import (
+    AuditEvent,
+    Invoice,
+    Organization,
+    OrganizationMembership,
+    User,
+    Vendor,
+)
+from app.domain.permissions import PermissionCode as P
 from app.services.invoice import list_invoices
 from app.services.vendor import create_vendor
 
@@ -350,3 +359,48 @@ def test_only_server_validated_membership_establishes_live_context(
         )
         assert tenant.organization_id == pg_tenants.organization_a
         assert set(db.scalars(select(Vendor.id))) == {pg_tenants.vendor_a}
+
+
+def test_material_denial_rolls_back_business_transaction_before_audit_commit(
+    pg_session_factory,
+    pg_tenants,
+):
+    with pg_session_factory() as db:
+        establish_validated_tenant_context(db, pg_tenants.organization_a)
+        original_name = db.scalar(
+            select(Vendor.name).where(Vendor.id == pg_tenants.vendor_a)
+        )
+
+    request_db = pg_session_factory()
+    audit_db = pg_session_factory()
+    try:
+        establish_validated_tenant_context(request_db, pg_tenants.organization_a)
+        vendor = request_db.get(Vendor, pg_tenants.vendor_a)
+        vendor.name = f"uncommitted-{uuid4()}"
+        request_db.flush()
+
+        event = persist_material_authorization_denial(
+            request_db=request_db,
+            audit_db=audit_db,
+            organization_id=pg_tenants.organization_a,
+            actor_user_id=pg_tenants.user_a,
+            action="vendor.create",
+            required_permissions=[P.VENDOR_CREATE],
+            reason="required_permission_not_granted",
+            attempted_entity_type="vendor",
+            attempted_entity_id=None,
+        )
+        event_id = event.id
+    finally:
+        request_db.close()
+        audit_db.close()
+
+    with pg_session_factory() as db:
+        establish_validated_tenant_context(db, pg_tenants.organization_a)
+        assert db.scalar(
+            select(Vendor.name).where(Vendor.id == pg_tenants.vendor_a)
+        ) == original_name
+        denial_event = db.get(AuditEvent, event_id)
+        assert denial_event is not None
+        assert denial_event.organization_id == pg_tenants.organization_a
+        assert denial_event.actor_user_id == pg_tenants.user_a

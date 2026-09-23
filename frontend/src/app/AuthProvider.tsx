@@ -13,11 +13,12 @@ import {
   ApiError,
   browserLoginUrl,
   clearInMemoryCsrfToken,
+  createOrganizationApi,
   getSelfContext,
   logoutBrowserSession,
   subscribeToAuthenticationFailure,
+  type OrganizationApi,
   type SelfContext,
-  type SelfOrganizationMembership,
 } from "../lib/api";
 import {
   deriveLegalEntityContext,
@@ -36,6 +37,7 @@ type AuthContextValue = {
   status: AuthenticationStatus;
   self: SelfContext | null;
   organization: OrganizationContext | null;
+  organizationApi: OrganizationApi | null;
   legalEntity: LegalEntityContext | null;
   message: string | null;
   retry: () => Promise<void>;
@@ -135,6 +137,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => (self ? deriveOrganizationContext(self) : null),
     [self],
   );
+  const organizationApi = useMemo(
+    () => createOrganizationApi(organization),
+    [organization],
+  );
   const legalEntity = useMemo(
     () =>
       organization?.kind === "selected"
@@ -147,13 +153,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       self,
       organization,
+      organizationApi,
       legalEntity,
       message,
       retry,
       login,
       logout,
     }),
-    [status, self, organization, legalEntity, message, retry, login, logout],
+    [
+      status,
+      self,
+      organization,
+      organizationApi,
+      legalEntity,
+      message,
+      retry,
+      login,
+      logout,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -169,14 +186,14 @@ export function useAuth() {
   return context;
 }
 
-export function useRequiredOrganization(): SelfOrganizationMembership {
-  const { organization } = useAuth();
+export function useOrganizationApi(): OrganizationApi {
+  const { organizationApi } = useAuth();
 
-  if (!organization || organization.kind !== "selected") {
+  if (!organizationApi) {
     throw new Error("An active organization has not been selected.");
   }
 
-  return organization.membership;
+  return organizationApi;
 }
 
 function AccessScreen({ children }: { children: ReactNode }) {

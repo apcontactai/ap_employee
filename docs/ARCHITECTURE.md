@@ -1311,11 +1311,15 @@ They submit normalized commands/events through the same domain rules used by fir
 
 Production V1 uses real authentication.
 
-Development identity headers must be removed from production authority.
+The implemented provider-neutral boundary uses OIDC Authorization Code + PKCE
+with state and nonce validation for browser login, opaque server-managed browser
+sessions with CSRF protection, and independently validated OIDC bearer tokens.
+Validated issuer/subject pairs map exactly to existing local users before
+membership and authorization are evaluated.
 
-Architecture remains OIDC-compatible.
-
-Exact provider is selected during the platform/security milestone.
+The development `X-User-ID` adapter is explicitly gated to development/testing
+and cannot establish production authority. The production identity provider is
+still a deployment choice and must be configured and validated before launch.
 
 52. Session/API Security
 
@@ -1334,6 +1338,14 @@ SERVER-SIDE MEMBERSHIP
 AUTHORIZATION
 
 Organization/user IDs supplied by the browser are never treated as proof of identity.
+
+The frontend bootstraps from authenticated `/me` data. When exactly one active
+organization membership is selected, a bound client derives the organization
+route prefix and the single `X-Organization-ID` context header from that same
+membership and rejects caller-supplied authority headers. The backend remains
+the authority boundary and revalidates active membership, RBAC and tenant
+context for every protected organization request. Duplicate raw authority
+headers fail closed before authority is established.
 
 53. RBAC
 

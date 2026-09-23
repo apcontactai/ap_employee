@@ -2195,3 +2195,102 @@ Validation completed for roadmap §18:
 - `git diff --check` reported no patch/whitespace errors; only the existing Windows LF-to-CRLF working-copy warnings were emitted.
 
 Roadmap §18 is complete in source and local validation. M1 is not yet being declared complete here; roadmap §19 acceptance criteria remain the next explicit validation gate.
+
+134. M1 Acceptance Criterion 9 — Material Authorization Auditability Remediation
+
+Status: IMPLEMENTED IN SOURCE / NON-LIVE BACKEND VALIDATION PASSED / LIVE POSTGRESQL REGRESSION NOT RUN
+
+Material authorization denials are now durably audited for the four current M1 operations whose authority decisions have financial or controlled-master-data significance: invoice approval, invoice completion, invoice correction and vendor creation. Ordinary read denials retain their previous behavior and are not expanded into durable audit writes.
+
+For an attributable material denial, the request/business Session is rolled back before a distinct audit Session starts its write. Only the independent denial-audit transaction is committed; the rejected business transaction is never committed. Failure to roll back the request transaction or commit the audit evidence fails closed with a generic service-unavailable response, rolls back the audit transaction and does not expose the database error. Successful material actions continue to store ALLOWED authorization evidence inside their existing business audit event so that the event and business mutation commit or roll back atomically.
+
+Denial events use the existing `audit_events` schema and the stable `authorization.material_denied` event type. Evidence is restricted to server-defined actor type, material action, DENIED decision, exact required permission, stable reason category and an attempted target description. Invoice UUIDs taken from a request path are explicitly marked as unverified attempted references; the authorization dependency does not load the invoice merely to enrich denial evidence. Request bodies, arbitrary headers, cookies, tokens, claims and raw exception messages are not persisted.
+
+Attribution remains fail-safe. Pre-authentication failures are not written as tenant audit events. A path/header organization mismatch and a completely missing membership are not attributed to a client-selected tenant. An inactive existing membership may be audited because the exact actor/organization relationship was verified server-side, and active-membership RBAC denials are audited after trusted tenant context is established.
+
+No migration, schema, PostgreSQL grant, role or RLS change was required. `audit_events` remains outside M1.5 RLS for the previously documented mixed pre-tenant/business-audit reason, and the existing M1.6 runtime INSERT privilege on that table is sufficient. FORCE RLS, transaction-local tenant binding and migration/runtime authority separation were not changed.
+
+Validation for this remediation:
+
+- focused authorization, material-audit, workflow, invoice and vendor suite: 58 passed, 0 failed, with 2 existing framework deprecation warnings;
+- full non-live backend suite with the destructive disposable-PostgreSQL module explicitly excluded: 268 passed, 0 failed, with 23 existing framework/Alembic deprecation warnings;
+- tests prove one durable safe denial event, correct actor/organization/action/permission/reason, unchanged business state for all four operations, unchanged approval/completion status, non-material denial behavior, inactive/missing/mismatched-membership attribution, generic fail-closed audit-write failure, rollback-before-audit ordering under SQLite `StaticPool`, successful-action audit atomicity and exclusion of secret sentinel values;
+- a live PostgreSQL rollback-before-independent-audit regression was added to the guarded disposable-database suite, but was not run in this validation because `TEST_DATABASE_URL` was absent. `DATABASE_URL` was not substituted.
+
+This section records the criterion 9 remediation and its current evidence only. It does not declare M1 complete; final M1 acceptance remains a separate all-criteria decision.
+
+135. Roadmap §19 — Final Independent M1 Acceptance Audit
+
+Status: COMPLETE — 10/10 M1 ACCEPTANCE CRITERIA PASSED
+
+The finished working tree was independently audited against roadmap §19 and
+the implementation, migrations, current tests and documentation. All ten M1
+acceptance criteria passed: genuine authentication; server-derived identity;
+fail-closed spoofed/ambiguous authority headers; verified membership; basic
+RBAC; legal-entity scope; application and PostgreSQL tenant isolation;
+authenticated frontend identity; durable material authorization evidence; and
+PostgreSQL-specific security tests.
+
+The final audit confirmed the completed criterion 3 remediation directly from
+raw ASGI header behavior. Repeated `Authorization`, `X-Organization-ID`, and
+development `X-User-ID` field instances are rejected case-insensitively before
+credential verification, membership lookup or tenant binding, including
+identical and conflicting duplicates and both value orderings. Comma-combined
+single fields continue through normal JWT/UUID validation and fail closed;
+unrelated repeated headers remain allowed. Ordinary and material protected
+dependencies share the guard, and ambiguous requests do not create trusted
+tenant-attributed denial evidence.
+
+The authenticated frontend organization contract was also verified. `/me`,
+login, callback, CSRF and logout remain organization-unscoped. Exactly one
+active `/me` membership creates an immutable organization API whose route
+prefix and single `X-Organization-ID` header use the same captured ID; caller
+`Authorization`, `X-User-ID`, and `X-Organization-ID` overrides are rejected.
+Zero active memberships provide no scoped API, and multiple active memberships
+require selection. Unsafe scoped requests retain the CSRF contract. Backend
+membership, RBAC and RLS remain authoritative.
+
+The criterion 9 implementation was rechecked after the header and frontend
+changes. The four current material operations are invoice approval, invoice
+completion, invoice correction and vendor creation. Attributable denials roll
+back the request/business Session before an independent audit transaction is
+started and committed; the business transaction is never committed to retain
+denial evidence. Audit-write failure returns a generic 503 and fails closed.
+Allowed evidence remains in the same transaction as successful business work.
+Only verified actor/organization relationships are attributed, and allowlisted
+metadata excludes bodies, arbitrary headers, cookies, tokens, claims and raw
+database errors.
+
+Final validation on 2026-09-23:
+
+- complete backend suite: 306 passed, 8 skipped, 0 failed; all eight skips were
+  the guarded live PostgreSQL module because `TEST_DATABASE_URL` was absent
+  from the audit process;
+- focused duplicate-authority-header and material-authorization-audit suites:
+  48 passed, 0 failed;
+- complete frontend suite: 17 passed, 0 failed;
+- frontend production build: passed, including TypeScript and page generation;
+- frontend lint: passed; and
+- `git diff --check`: no patch/whitespace errors, only Windows line-ending
+  conversion warnings.
+
+The absent `TEST_DATABASE_URL` was not replaced with `DATABASE_URL`, and the
+primary database was not used. The already completed guarded run against the
+verified empty disposable PostgreSQL target remains the live evidence: all
+eight tests passed, including restricted-role/FORCE-RLS catalog checks,
+pre-context fail-closed behavior, own-tenant access, cross-tenant write and
+relationship blocking, pooled and rollback/error non-leakage, server-validated
+membership binding, and rollback-before-independent-denial-audit commit. This
+supersedes section 134's then-accurate statement that its newly added eighth
+regression had not yet been run.
+
+The finished working-tree scope contains only the combined criterion 9,
+criterion 3 and frontend organization-contract implementation/tests plus M1
+documentation closure. No migration, schema, grant or RLS implementation was
+changed by these acceptance fixes. No M2 work was started.
+
+M1 implementation acceptance is complete. This does not mean Final V1 is
+complete or that the system is production-ready. In particular, a production
+OIDC provider/deployment has not been selected, configured or end-to-end
+validated; production secrets, infrastructure and launch controls remain
+separate work.

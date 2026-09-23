@@ -9,9 +9,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.audit.service import record_audit_event
+from app.audit.service import allowed_human_authorization_metadata, record_audit_event
 from app.domain.enums import InvoiceStatus
 from app.domain.models import Invoice, InvoiceDocument, InvoiceValidation, Vendor
+from app.domain.permissions import PermissionCode as P
 from app.services.errors import (
     InvalidInvoiceStatusTransition,
     ResourceNotFoundError,
@@ -261,6 +262,7 @@ def update_invoice_after_review(
             "previous_values": previous_values,
             "new_values": new_values,
             "reason": "human_review_correction",
+            **allowed_human_authorization_metadata(P.INVOICE_CORRECT),
         },
     )
 

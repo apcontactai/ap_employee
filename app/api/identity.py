@@ -82,6 +82,19 @@ def present_human_credentials(
 def require_unambiguous_human_credentials(
     request: Request, settings: Settings, *, x_user_id: str | None,
 ) -> set[str]:
+    # Scalar Header/HTTPBearer parsing selects one value. Inspect the original
+    # ASGI fields before trusting identity or organization context instead.
+    seen: set[bytes] = set()
+    for name, _ in request.scope["headers"]:
+        name = name.lower()
+        if name not in {b"authorization", b"x-user-id", b"x-organization-id"}:
+            continue
+        if name in seen:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Request headers are ambiguous."
+            )
+        seen.add(name)
+
     present = present_human_credentials(request, settings, x_user_id=x_user_id)
     if len(present) > 1:
         raise _ambiguous_credentials()

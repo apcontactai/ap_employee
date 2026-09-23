@@ -17,7 +17,7 @@ os.environ["DATABASE_URL"] = "sqlite+pysqlite://"
 from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import FakeExtractionService
 from app.db.base import Base
-from app.db.session import get_db
+from app.db.session import get_audit_db, get_db
 from app.core.config import Settings, get_settings
 from app.domain.enums import MembershipStatus
 from app.domain.models import Organization, OrganizationMembership, User
@@ -81,6 +81,13 @@ def api_context(tmp_path: Path) -> ApiTestContext:
         finally:
             session.close()
 
+    def override_get_audit_db():
+        session = testing_session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
     storage_root = tmp_path / "documents"
     storage = LocalFilesystemDocumentStorage(
         storage_root,
@@ -88,6 +95,7 @@ def api_context(tmp_path: Path) -> ApiTestContext:
     )
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_audit_db] = override_get_audit_db
     app.dependency_overrides[get_settings] = lambda: Settings(
         _env_file=None, app_environment="testing", database_url="sqlite+pysqlite://",
         development_auth_enabled=True,

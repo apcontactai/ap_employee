@@ -94,11 +94,16 @@ They must not be treated interchangeably.
 
 Production users must authenticate using a real authentication mechanism.
 
-The current development pattern involving user/organization identity supplied through arbitrary request headers is not production authentication.
+The implemented M1 boundary is provider-neutral OIDC: Authorization Code +
+PKCE, state and nonce validation create an opaque secure browser session, and
+validated bearer tokens are also supported. Exact issuer/subject binding to an
+existing local user is performed server-side. A production identity provider
+still has to be selected, configured and validated for the deployment.
 
-Production architecture should support a standards-based identity system such as OIDC.
-
-Exact provider may be selected later.
+`X-User-ID` remains an explicitly gated development/testing adapter and is not
+accepted as production authority. `X-Organization-ID` is request context, not
+identity or membership proof. Repeated raw authority-bearing header fields are
+rejected as ambiguous before identity or tenant authority is established.
 
 6. Authentication Flow
 
@@ -133,6 +138,12 @@ approval_limit
 and expecting the backend to trust them.
 
 Such values may be identifiers or request context, but actual authority must be loaded and verified server-side.
+
+The authenticated M1 frontend obtains organization choices from `/me`. It
+binds the current organization route and header to the same selected active
+membership and does not accept caller overrides. This is a client-side safety
+contract only; backend membership, RBAC, resource scope and tenant controls
+remain authoritative.
 
 8. Organization Membership
 

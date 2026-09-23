@@ -7,7 +7,15 @@ from sqlalchemy.exc import IntegrityError
 from app.ai.dependencies import get_extraction_service
 from app.db.base import Base
 from app.domain.enums import EmployeeStatus, EmployeeType, MembershipStatus
-from app.domain.models import Employee, MembershipRoleAssignment, OrganizationMembership, Permission, Role, RolePermission
+from app.domain.models import (
+    AuditEvent,
+    Employee,
+    MembershipRoleAssignment,
+    OrganizationMembership,
+    Permission,
+    Role,
+    RolePermission,
+)
 from app.domain.permissions import PermissionCode as P
 from app.main import app
 from app.services.authorization import AuthorizationDeniedError, TenantContext, require_permissions
@@ -135,6 +143,22 @@ ROUTES = [
     ("POST", "/invoices/{invoice}/workflow/complete", [P.INVOICE_COMPLETE], 404),
 ]
 
+MATERIAL_ROUTE_DENIALS = {
+    ("POST", "/vendors"): ("vendor.create", P.VENDOR_CREATE, "vendor"),
+    (
+        "PATCH",
+        "/invoices/{invoice}/review",
+    ): ("invoice.correct", P.INVOICE_CORRECT, "invoice"),
+    (
+        "POST",
+        "/invoices/{invoice}/workflow/approve",
+    ): ("invoice.approve", P.APPROVAL_DECIDE, "invoice"),
+    (
+        "POST",
+        "/invoices/{invoice}/workflow/complete",
+    ): ("invoice.complete", P.INVOICE_COMPLETE, "invoice"),
+}
+
 
 @pytest.mark.parametrize("method,path,codes,allowed_status", ROUTES)
 def test_route_permission_and_denial_before_side_effects(
@@ -154,17 +178,63 @@ def test_route_permission_and_denial_before_side_effects(
             calls.append(args)
             raise AssertionError("Extraction must not be invoked")
     app.dependency_overrides[get_extraction_service] = lambda: CountingExtractor()
-    def snapshot():
+    def snapshot(*, include_audit_events=True):
         with api_context.session_factory() as db:
             return {table.name: db.scalar(select(func.count()).select_from(table))
-                    for table in Base.metadata.sorted_tables}
+                    for table in Base.metadata.sorted_tables
+                    if include_audit_events or table.name != "audit_events"}
     def request():
         return api_context.client.request(method, target, headers=seeded_tenant.headers_for_one(), **kwargs)
-    before = snapshot()
+    before_all = snapshot()
+    before = snapshot(include_audit_events=False)
+    with api_context.session_factory() as db:
+        before_audit_ids = set(db.scalars(select(AuditEvent.id)))
     files_before = list(api_context.storage_root.rglob("*"))
     assert request().status_code == 403
-    assert snapshot() == before
+    assert snapshot(include_audit_events=False) == before
     assert list(api_context.storage_root.rglob("*")) == files_before and calls == []
+    material = MATERIAL_ROUTE_DENIALS.get((method, path))
+    with api_context.session_factory() as db:
+        denial_events = list(
+            db.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.id.not_in(before_audit_ids),
+                    AuditEvent.event_type == "authorization.material_denied",
+                )
+            )
+        )
+    if material is None:
+        assert denial_events == []
+        assert snapshot() == before_all
+    else:
+        action, required_permission, entity_type = material
+        assert len(denial_events) == 1
+        event = denial_events[0]
+        assert event.organization_id == seeded_tenant.organization_one_id
+        assert event.actor_user_id == seeded_tenant.user_one_id
+        assert event.entity_type == "authorization_attempt"
+        assert event.event_metadata == {
+            "actor_type": "HUMAN",
+            "action": action,
+            "authorization": {
+                "decision": "DENIED",
+                "required_permissions": [required_permission.value],
+                "reason": "required_permission_not_granted",
+            },
+            "attempted_target": {
+                "entity_type": entity_type,
+                "existing_resource_verified": False,
+                **(
+                    {
+                        "entity_id": str(invoice),
+                        "reference_source": "request_path",
+                    }
+                    if entity_type == "invoice"
+                    else {}
+                ),
+            },
+        }
+        assert snapshot()["audit_events"] == before_all["audit_events"] + 1
     if len(codes) > 1:
         grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, codes[0])
         before = snapshot()

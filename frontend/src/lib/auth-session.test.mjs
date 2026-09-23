@@ -6,6 +6,7 @@ import {
   apiFetch,
   browserLoginUrl,
   clearInMemoryCsrfToken,
+  createOrganizationApi,
   getSelfContext,
   logoutBrowserSession,
   safeLocalReturnPath,
@@ -115,7 +116,7 @@ test("backend unavailability is distinct from an unauthenticated session", async
   assert.equal(failures, 0);
 });
 
-test("browser callers cannot inject development or bearer identity", async () => {
+test("browser callers cannot inject authority headers", async () => {
   let calls = 0;
   globalThis.fetch = async () => {
     calls += 1;
@@ -128,6 +129,12 @@ test("browser callers cannot inject development or bearer identity", async () =>
   );
   await assert.rejects(
     apiFetch("/api/v1/me", { headers: { Authorization: "Bearer spoofed" } }),
+    ApiError,
+  );
+  await assert.rejects(
+    apiFetch("/api/v1/protected", {
+      headers: { "X-Organization-ID": "spoofed" },
+    }),
     ApiError,
   );
   assert.equal(calls, 0);
@@ -189,6 +196,14 @@ test("logout follows the CSRF contract and clears the in-memory token", async ()
   assert.equal(calls[1].url, "http://localhost:8000/api/v1/auth/logout");
   assert.equal(calls[1].options.method, "POST");
   assert.equal(
+    new Headers(calls[0].options.headers).has("X-Organization-ID"),
+    false,
+  );
+  assert.equal(
+    new Headers(calls[1].options.headers).has("X-Organization-ID"),
+    false,
+  );
+  assert.equal(
     new Headers(calls[1].options.headers).get("X-CSRF-Token"),
     "logout-csrf",
   );
@@ -229,6 +244,117 @@ test("organization context selects exactly one active local membership", () => {
   assert.equal(userInitials("Asha Desai"), "AD");
 });
 
+test("organization API binds one trusted header and route to the selected membership", async () => {
+  const organization = deriveOrganizationContext({
+    user_id: "user-1",
+    display_name: "Asha Desai",
+    memberships: [
+      {
+        membership_id: "membership-1",
+        organization_id: "organization-from-me",
+        organization_name: "Acme India",
+        status: "ACTIVE",
+        permissions: ["invoice.read"],
+        legal_entities: [],
+      },
+    ],
+  });
+  const organizationApi = createOrganizationApi(organization);
+  const calls = mockFetch(jsonResponse([]));
+
+  assert.ok(organizationApi);
+  await organizationApi.fetch("/invoices?limit=100");
+
+  assert.equal(
+    calls[0].url,
+    "http://localhost:8000/api/v1/organizations/organization-from-me/invoices?limit=100",
+  );
+  const headers = new Headers(calls[0].options.headers);
+  assert.equal(headers.get("X-Organization-ID"), "organization-from-me");
+  assert.equal(
+    [...headers.keys()].filter(
+      (name) => name.toLowerCase() === "x-organization-id",
+    ).length,
+    1,
+  );
+});
+
+test("organization API preserves CSRF while keeping CSRF acquisition unscoped", async () => {
+  const organization = deriveOrganizationContext({
+    user_id: "user-1",
+    display_name: null,
+    memberships: [
+      {
+        membership_id: "membership-1",
+        organization_id: "organization-from-me",
+        organization_name: "Acme India",
+        status: "ACTIVE",
+        permissions: ["invoice.process"],
+        legal_entities: [],
+      },
+    ],
+  });
+  const organizationApi = createOrganizationApi(organization);
+  const calls = mockFetch(
+    jsonResponse({ csrf_token: "csrf-secret" }),
+    jsonResponse({ ok: true }),
+  );
+
+  assert.ok(organizationApi);
+  await organizationApi.fetch("/invoices/invoice-1/workflow/process", {
+    method: "POST",
+  });
+
+  const csrfHeaders = new Headers(calls[0].options.headers);
+  const businessHeaders = new Headers(calls[1].options.headers);
+  assert.equal(calls[0].url, "http://localhost:8000/api/v1/auth/csrf");
+  assert.equal(csrfHeaders.has("X-Organization-ID"), false);
+  assert.equal(businessHeaders.get("X-CSRF-Token"), "csrf-secret");
+  assert.equal(
+    businessHeaders.get("X-Organization-ID"),
+    "organization-from-me",
+  );
+});
+
+test("organization API rejects caller authority headers and public routes", async () => {
+  const organization = deriveOrganizationContext({
+    user_id: "user-1",
+    display_name: null,
+    memberships: [
+      {
+        membership_id: "membership-1",
+        organization_id: "organization-from-me",
+        organization_name: "Acme India",
+        status: "ACTIVE",
+        permissions: [],
+        legal_entities: [],
+      },
+    ],
+  });
+  const organizationApi = createOrganizationApi(organization);
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return jsonResponse({ ok: true });
+  };
+
+  assert.ok(organizationApi);
+  await assert.rejects(
+    organizationApi.fetch("/vendors", {
+      headers: [
+        ["X-Organization-ID", "attacker-one"],
+        ["x-organization-id", "attacker-two"],
+      ],
+    }),
+    ApiError,
+  );
+  await assert.rejects(
+    organizationApi.fetch("/auth/logout", { method: "POST" }),
+    ApiError,
+  );
+  assert.equal(calls, 0);
+});
+
 test("organization context refuses to select zero or multiple memberships", () => {
   const base = {
     membership_id: "membership-1",
@@ -254,6 +380,8 @@ test("organization context refuses to select zero or multiple memberships", () =
   assert.equal(noMembership.kind, "none");
   assert.equal(multiple.kind, "selection_required");
   assert.equal(multiple.memberships.length, 2);
+  assert.equal(createOrganizationApi(noMembership), null);
+  assert.equal(createOrganizationApi(multiple), null);
 });
 test("legal entity context selects exactly one active legal entity", () => {
   const context = deriveLegalEntityContext({

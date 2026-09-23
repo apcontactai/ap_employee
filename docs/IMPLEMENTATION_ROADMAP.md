@@ -375,6 +375,8 @@ Add basic organization/legal-entity context where necessary.
 
 19. M1 Acceptance Criteria
 
+Status: COMPLETE — final independent acceptance audit passed all 10 criteria on 2026-09-23.
+
 M1 is complete when:
 
 a user must genuinely authenticate;
@@ -387,6 +389,12 @@ tenant A cannot access tenant B data in security tests;
 frontend uses authenticated identity;
 authorization decisions are auditable where material;
 PostgreSQL-specific security tests exist where required.
+
+All ten criteria above are satisfied in the finished M1 working tree. This
+milestone result records implementation acceptance only; it does not imply a
+configured production identity provider, production deployment readiness, or
+completion of Final V1.
+
 M2 — Versioned AP Data Foundation
 20. Objective
 

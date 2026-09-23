@@ -5,7 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import TenantContext, require_permissions
+from app.api.deps import (
+    TenantContext,
+    require_material_permissions,
+    require_permissions,
+)
 from app.domain.permissions import PermissionCode as P
 from app.db.session import get_db
 from app.schemas.vendor import VendorCreate, VendorRead
@@ -19,7 +23,16 @@ router = APIRouter(prefix="/organizations/{organization_id}/vendors", tags=["ven
 def create_vendor_endpoint(
     organization_id: UUID,
     payload: VendorCreate,
-    tenant: Annotated[TenantContext, Depends(require_permissions(P.VENDOR_CREATE))],
+    tenant: Annotated[
+        TenantContext,
+        Depends(
+            require_material_permissions(
+                P.VENDOR_CREATE,
+                action="vendor.create",
+                attempted_entity_type="vendor",
+            )
+        ),
+    ],
     db: Session = Depends(get_db),
 ) -> VendorRead:
     try:
@@ -58,4 +71,3 @@ def get_vendor_endpoint(
         return get_vendor(db, organization_id=organization_id, vendor_id=vendor_id)
     except ResourceNotFoundError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
-

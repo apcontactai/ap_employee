@@ -14,9 +14,10 @@ but it must not be run as part of application startup, tests, or Alembic.
 ## Manual administrative procedure
 
 1. Back up the intended database and verify its identity, current Alembic
-   revision, existing owners, grants, and role memberships. For the current
-   primary-local database, the expected starting revision remains
-   `0012_legal_entity_authority`.
+   revision, existing owners, grants, and role memberships. Before the
+   primary-local M1.6 procedure described below, its verified starting revision
+   was `0012_legal_entity_authority`; do not assume that historical starting
+   point for another environment.
 2. Review the SQL template against the target environment. It uses the current
    repository database and role names and explicitly enumerates all current
    application tables, including `alembic_version`, so mixed historical
@@ -50,11 +51,35 @@ but it must not be run as part of application startup, tests, or Alembic.
    `REFERENCES`, `TRIGGER`, role administration, ownership, or RLS bypass to
    the runtime.
 9. Only after those checks, run Alembic with `MIGRATION_DATABASE_URL` and then
-   validate the application through `DATABASE_URL`. Applying and validating
-   migration `0013_postgresql_tenant_rls` on the primary-local database is a
-   later manual step, not part of the repository-side M1.6 work.
+   validate the application through `DATABASE_URL`.
 
 `FORCE ROW LEVEL SECURITY` remains part of migration `0013`. The migration
 owner is also non-superuser/non-`BYPASSRLS`; ownership separation does not
 replace the transaction-local `app.current_organization_id` policy context or
 application authorization.
+
+## Completed primary-local M1 validation
+
+The M1.6 administrative procedure and the `0013_postgresql_tenant_rls`
+migration have been completed and validated on the primary local development
+database. This is local validation evidence, not a claim of production
+deployment readiness.
+
+The completed checks established:
+
+- all 27 public tables, including `alembic_version`, are owned by the migration
+  role;
+- the runtime role has public-schema `USAGE` but not `CREATE`, is not a member
+  of the migration role, and is neither superuser nor `BYPASSRLS`;
+- runtime DML grants are explicitly enumerated and future migration-created
+  objects receive no automatic runtime access;
+- Alembic reports `0013_postgresql_tenant_rls` as the primary-local head;
+- all 13 protected tables have both ENABLE and FORCE RLS and one tenant policy
+  with `USING` and `WITH CHECK`; and
+- a runtime `CREATE TABLE` attempt was rejected.
+
+The guarded disposable-PostgreSQL security suite was subsequently extended to
+eight tests and passed 8/8, including pooled/rollback tenant non-leakage and the
+rollback-before-independent-audit-commit regression. Future environments must
+repeat the administrative and catalog checks against their own intended
+targets without reusing local credentials or URLs.

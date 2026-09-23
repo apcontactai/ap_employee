@@ -1,3 +1,5 @@
+import type { OrganizationContext } from "./auth-state";
+
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ??
   "http://localhost:8000"
@@ -25,6 +27,15 @@ export type SelfContext = {
   display_name: string | null;
   memberships: SelfOrganizationMembership[];
 };
+
+export type OrganizationResourcePath = `/${string}`;
+
+export type OrganizationApi = Readonly<{
+  fetch: <T>(
+    resourcePath: OrganizationResourcePath,
+    options?: RequestInit,
+  ) => Promise<T>;
+}>;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -66,15 +77,24 @@ async function request<T>(
   path: string,
   options: RequestInit,
   includeCsrf: boolean,
+  organizationId: string | null = null,
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
 
-  if (headers.has("X-User-ID") || headers.has("Authorization")) {
+  if (
+    headers.has("X-User-ID") ||
+    headers.has("Authorization") ||
+    headers.has("X-Organization-ID")
+  ) {
     throw new ApiError(
       0,
-      "The browser API client accepts only the server-managed session.",
+      "Authority headers are managed by the authenticated browser client.",
     );
+  }
+
+  if (organizationId !== null) {
+    headers.set("X-Organization-ID", organizationId);
   }
 
   if (
@@ -166,6 +186,74 @@ export async function apiFetch<T>(
   options: RequestInit = {},
 ): Promise<T> {
   return request<T>(path, options, true);
+}
+
+function organizationRequestPath(
+  organizationId: string,
+  resourcePath: OrganizationResourcePath,
+): string {
+  if (
+    !resourcePath.startsWith("/") ||
+    resourcePath.startsWith("//") ||
+    resourcePath.includes("\\") ||
+    resourcePath.includes("#")
+  ) {
+    throw new ApiError(0, "Organization API path is invalid.");
+  }
+
+  const encodedPathname = resourcePath.split("?", 1)[0];
+  let pathname: string;
+
+  try {
+    pathname = decodeURIComponent(encodedPathname);
+  } catch {
+    throw new ApiError(0, "Organization API path is invalid.");
+  }
+
+  const hasTraversal = pathname
+    .split("/")
+    .some((segment) => segment === "." || segment === "..");
+  const isSupportedResource = ["/invoices", "/vendors"].some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+
+  if (hasTraversal || !isSupportedResource) {
+    throw new ApiError(0, "Organization API path is invalid.");
+  }
+
+  return `/api/v1/organizations/${encodeURIComponent(organizationId)}${resourcePath}`;
+}
+
+export function createOrganizationApi(
+  organization: OrganizationContext | null,
+): OrganizationApi | null {
+  if (!organization || organization.kind !== "selected") {
+    return null;
+  }
+
+  const { membership } = organization;
+  const organizationId = membership.organization_id.trim();
+
+  if (membership.status !== "ACTIVE" || !organizationId) {
+    throw new ApiError(0, "Authenticated organization context is invalid.");
+  }
+
+  const organizationFetch = async <T>(
+    resourcePath: OrganizationResourcePath,
+    options: RequestInit = {},
+  ): Promise<T> => {
+    const path = organizationRequestPath(organizationId, resourcePath);
+    return request<T>(
+      path,
+      options,
+      true,
+      organizationId,
+    );
+  };
+
+  return Object.freeze({
+    fetch: organizationFetch,
+  });
 }
 
 export function getSelfContext(): Promise<SelfContext> {

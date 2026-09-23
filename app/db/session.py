@@ -91,3 +91,18 @@ def get_db() -> Generator[Session, None, None]:
         yield session
     finally:
         session.close()
+
+
+def get_audit_db() -> Generator[Session, None, None]:
+    """Yield a Session reserved for independently durable audit evidence.
+
+    This is intentionally a distinct FastAPI dependency from ``get_db`` so a
+    material authorization denial can roll back its request Session and then
+    commit only the audit transaction.
+    """
+
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()

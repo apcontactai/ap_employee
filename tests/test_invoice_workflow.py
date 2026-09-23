@@ -121,7 +121,18 @@ def test_valid_workflow_sequence_and_audit_events(api_context, seeded_tenant, gr
         assert "invoice.approved" in event_types
         assert "invoice.completed" in event_types
         approval_event = next(event for event in events if event.event_type == "invoice.approved")
+        completion_event = next(event for event in events if event.event_type == "invoice.completed")
         assert approval_event.actor_user_id == seeded_tenant.user_one_id
+        assert approval_event.event_metadata["authorization"] == {
+            "decision": "ALLOWED",
+            "required_permissions": ["approval.decide"],
+        }
+        assert approval_event.event_metadata["actor_type"] == "HUMAN"
+        assert completion_event.event_metadata["authorization"] == {
+            "decision": "ALLOWED",
+            "required_permissions": ["invoice.complete"],
+        }
+        assert completion_event.event_metadata["actor_type"] == "HUMAN"
     finally:
         db.close()
 

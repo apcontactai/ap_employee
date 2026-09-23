@@ -2,11 +2,19 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.domain.enums import InvoiceStatus
-from app.domain.models import AuditEvent, Invoice, InvoiceValidation, Vendor
+from app.domain.models import (
+    AuditEvent,
+    Invoice,
+    InvoiceLineVersion,
+    InvoiceValidation,
+    InvoiceVersion,
+    Vendor,
+)
 from app.services.errors import InvalidInvoiceStatusTransition
+from app.services.invoice import create_invoice as create_invoice_service
 from app.services.invoice_status import transition_invoice_status
 from tests.conftest import ApiTestContext, SeededTenant
 
@@ -81,6 +89,217 @@ def test_invoice_creation_listing_retrieval_vendor_relationship_and_decimal_hand
         assert invoice.total == Decimal("118.00")
     finally:
         session.close()
+
+
+def test_invoice_creation_atomically_establishes_authoritative_version_one(
+    api_context: ApiTestContext,
+    seeded_tenant: SeededTenant,
+    grant_permissions,
+) -> None:
+    grant_permissions(
+        seeded_tenant.user_one_id,
+        seeded_tenant.organization_one_id,
+        "vendor.create",
+        "invoice.create",
+    )
+    vendor_id = create_vendor(api_context, seeded_tenant)
+
+    response = api_context.client.post(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}/invoices",
+        headers=seeded_tenant.headers_for_one(),
+        json={
+            "vendor_id": str(vendor_id),
+            "invoice_number": "  INV-V1  ",
+            "invoice_date": "2026-09-10",
+            "currency": "inr",
+            "subtotal": "200.00",
+            "tax": "36.00",
+            "total": "236.00",
+        },
+    )
+
+    assert response.status_code == 201, response.json()
+    payload = response.json()
+    assert payload["legal_entity_id"] is None
+    assert payload["current_version_number"] == 1
+    assert payload["row_version"] == 1
+
+    with api_context.session_factory() as session:
+        invoice = session.get(Invoice, UUID(payload["id"]))
+        versions = list(
+            session.scalars(
+                select(InvoiceVersion).where(
+                    InvoiceVersion.invoice_id == invoice.id
+                )
+            )
+        )
+        line_count = session.scalar(
+            select(func.count())
+            .select_from(InvoiceLineVersion)
+            .where(InvoiceLineVersion.invoice_version_id == versions[0].id)
+        )
+
+        assert len(versions) == 1
+        version = versions[0]
+        assert invoice.current_version_id == version.id
+        assert payload["current_version_id"] == str(version.id)
+        assert version.version_number == 1
+        assert version.supersedes_version_id is None
+        assert version.origin == "DIRECT_ENTRY"
+        assert version.created_by_actor_type == "HUMAN"
+        assert version.created_by_user_id == seeded_tenant.user_one_id
+        assert version.source_recorded_at is None
+        assert version.reason is None
+        assert version.vendor_id == vendor_id
+        assert version.invoice_number == "INV-V1"
+        assert version.invoice_date.isoformat() == "2026-09-10"
+        assert version.currency == "INR"
+        assert version.subtotal == Decimal("200.00")
+        assert version.tax == Decimal("36.00")
+        assert version.total == Decimal("236.00")
+        assert invoice.legal_entity_id is None
+        assert line_count == 0
+
+
+def test_invoice_creation_rolls_back_staged_invoice_version_and_audit_event(
+    api_context: ApiTestContext,
+    seeded_tenant: SeededTenant,
+    monkeypatch,
+) -> None:
+    with api_context.session_factory.begin() as session:
+        vendor = Vendor(
+            organization_id=seeded_tenant.organization_one_id,
+            name="Atomic create vendor",
+        )
+        session.add(vendor)
+        session.flush()
+        vendor_id = vendor.id
+
+    with api_context.session_factory() as session:
+        def fail_after_flush() -> None:
+            session.flush()
+            raise RuntimeError("simulated late commit failure")
+
+        monkeypatch.setattr(session, "commit", fail_after_flush)
+
+        with pytest.raises(RuntimeError, match="simulated late commit failure"):
+            create_invoice_service(
+                session,
+                organization_id=seeded_tenant.organization_one_id,
+                actor_user_id=seeded_tenant.user_one_id,
+                vendor_id=vendor_id,
+                invoice_number="ROLLBACK-V1",
+                invoice_date=None,
+                currency="INR",
+                subtotal=None,
+                tax=None,
+                total=Decimal("1.00"),
+            )
+
+        assert session.scalar(
+            select(func.count())
+            .select_from(Invoice)
+            .where(Invoice.invoice_number == "ROLLBACK-V1")
+        ) == 0
+        assert session.scalar(
+            select(func.count()).select_from(InvoiceVersion)
+        ) == 0
+        assert session.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(AuditEvent.event_type == "invoice.created")
+        ) == 0
+
+
+def test_invoice_list_and_detail_use_current_version_not_legacy_columns(
+    api_context: ApiTestContext,
+    seeded_tenant: SeededTenant,
+    grant_permissions,
+) -> None:
+    grant_permissions(
+        seeded_tenant.user_one_id,
+        seeded_tenant.organization_one_id,
+        "vendor.create",
+        "invoice.create",
+        "invoice.read",
+    )
+    vendor_id = create_vendor(api_context, seeded_tenant)
+    invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+
+    with api_context.session_factory.begin() as session:
+        legacy_vendor = Vendor(
+            organization_id=seeded_tenant.organization_one_id,
+            name="Legacy-only vendor",
+        )
+        session.add(legacy_vendor)
+        session.flush()
+        invoice = session.get(Invoice, invoice_id)
+        invoice.vendor_id = legacy_vendor.id
+        invoice.invoice_number = "STALE-LEGACY"
+        invoice.invoice_date = None
+        invoice.currency = "USD"
+        invoice.subtotal = Decimal("999.00")
+        invoice.tax = Decimal("99.00")
+        invoice.total = Decimal("1098.00")
+
+    list_response = api_context.client.get(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}/invoices",
+        headers=seeded_tenant.headers_for_one(),
+    )
+    detail_response = api_context.client.get(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
+        f"/invoices/{invoice_id}",
+        headers=seeded_tenant.headers_for_one(),
+    )
+
+    assert list_response.status_code == 200
+    assert detail_response.status_code == 200
+    for payload in (list_response.json()[0], detail_response.json()):
+        assert payload["vendor_id"] == str(vendor_id)
+        assert payload["invoice_number"] == "INV-100"
+        assert payload["invoice_date"] == "2026-09-09"
+        assert payload["currency"] == "INR"
+        assert payload["subtotal"] == "100.00"
+        assert payload["tax"] == "18.00"
+        assert payload["total"] == "118.00"
+        assert payload["current_version_number"] == 1
+        assert payload["row_version"] == 1
+
+
+def test_invoice_reads_reject_missing_current_version_without_legacy_fallback(
+    api_context: ApiTestContext,
+    seeded_tenant: SeededTenant,
+    grant_permissions,
+) -> None:
+    grant_permissions(
+        seeded_tenant.user_one_id,
+        seeded_tenant.organization_one_id,
+        "vendor.create",
+        "invoice.create",
+        "invoice.read",
+    )
+    vendor_id = create_vendor(api_context, seeded_tenant)
+    invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+
+    with api_context.session_factory.begin() as session:
+        session.get(Invoice, invoice_id).current_version_id = None
+
+    list_response = api_context.client.get(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}/invoices",
+        headers=seeded_tenant.headers_for_one(),
+    )
+    detail_response = api_context.client.get(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
+        f"/invoices/{invoice_id}",
+        headers=seeded_tenant.headers_for_one(),
+    )
+
+    assert list_response.status_code == 409
+    assert detail_response.status_code == 409
+    assert list_response.json() == {
+        "detail": "Invoice has no valid authoritative current version."
+    }
+    assert detail_response.json() == list_response.json()
 
 
 def test_invoice_rejects_vendor_from_another_organization(

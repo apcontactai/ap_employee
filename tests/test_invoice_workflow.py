@@ -5,7 +5,7 @@ from io import BytesIO
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.ai.extraction import FakeExtractionService
 from app.domain.enums import InvoiceStatus
@@ -175,6 +175,120 @@ def test_tenant_isolation_for_workflow(api_context, seeded_tenant, grant_permiss
         headers=seeded_tenant.headers_for_two(),
     )
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    (
+        "action",
+        "initial_status",
+        "permissions",
+        "body",
+        "needs_document",
+    ),
+    [
+        (
+            "process",
+            InvoiceStatus.RECEIVED,
+            ("invoice.process", "document.read"),
+            None,
+            True,
+        ),
+        (
+            "ready-for-approval",
+            InvoiceStatus.VALIDATED,
+            ("invoice.review",),
+            None,
+            False,
+        ),
+        (
+            "approve",
+            InvoiceStatus.READY_FOR_APPROVAL,
+            ("approval.decide",),
+            None,
+            False,
+        ),
+        (
+            "complete",
+            InvoiceStatus.APPROVED,
+            ("invoice.complete",),
+            None,
+            False,
+        ),
+        (
+            "exception",
+            InvoiceStatus.PROCESSING,
+            ("invoice.review",),
+            {"reason": "Pointer must be valid before exceptioning"},
+            False,
+        ),
+        (
+            "restart",
+            InvoiceStatus.EXCEPTION,
+            ("invoice.review",),
+            None,
+            False,
+        ),
+    ],
+)
+def test_pointerless_invoice_rejects_workflow_mutation_before_side_effects(
+    api_context,
+    seeded_tenant,
+    grant_permissions,
+    action,
+    initial_status,
+    permissions,
+    body,
+    needs_document,
+):
+    grant_permissions(
+        seeded_tenant.user_one_id,
+        seeded_tenant.organization_one_id,
+        "invoice.create",
+        *permissions,
+    )
+    vendor_id = create_vendor(
+        api_context,
+        seeded_tenant,
+        name=f"Pointerless {action} vendor",
+    )
+    invoice_id = create_invoice(api_context, seeded_tenant, vendor_id)
+    if needs_document:
+        attach_minimal_invoice_document(api_context, seeded_tenant, invoice_id)
+
+    with api_context.session_factory.begin() as db:
+        invoice = db.get(Invoice, invoice_id)
+        invoice.status = initial_status
+        invoice.current_version_id = None
+
+    with api_context.session_factory() as db:
+        audit_count_before = db.scalar(
+            select(func.count()).select_from(AuditEvent)
+        )
+        extraction_count_before = db.scalar(
+            select(func.count()).select_from(InvoiceExtraction)
+        )
+
+    request_kwargs = {"headers": seeded_tenant.headers_for_one()}
+    if body is not None:
+        request_kwargs["json"] = body
+    response = api_context.client.post(
+        workflow_url(seeded_tenant, invoice_id, action),
+        **request_kwargs,
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Invoice has no valid authoritative current version."
+    }
+    with api_context.session_factory() as db:
+        invoice = db.get(Invoice, invoice_id)
+        assert invoice.status == initial_status
+        assert db.scalar(
+            select(func.count()).select_from(AuditEvent)
+        ) == audit_count_before
+        assert db.scalar(
+            select(func.count()).select_from(InvoiceExtraction)
+        ) == extraction_count_before
 
 
 def test_exception_and_restart_flow(api_context, seeded_tenant, grant_permissions):

@@ -92,6 +92,10 @@ class InvoiceRead(BaseModel):
 
     id: UUID
     organization_id: UUID
+    legal_entity_id: UUID | None
+    current_version_id: UUID
+    current_version_number: int
+    row_version: int
     vendor_id: UUID
     invoice_number: str | None
     invoice_date: date | None

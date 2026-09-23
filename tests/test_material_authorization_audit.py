@@ -11,7 +11,13 @@ import app.services.workflow as workflow_module
 from app.audit.service import persist_material_authorization_denial
 from app.db.session import get_audit_db
 from app.domain.enums import InvoiceStatus, MembershipStatus
-from app.domain.models import AuditEvent, Invoice, OrganizationMembership, Vendor
+from app.domain.models import (
+    AuditEvent,
+    Invoice,
+    InvoiceVersion,
+    OrganizationMembership,
+    Vendor,
+)
 from app.domain.permissions import PermissionCode as P
 from app.main import app
 from app.services.workflow import InvoiceWorkflowService
@@ -37,6 +43,24 @@ def _seed_invoice(api_context, seeded_tenant, status: InvoiceStatus) -> tuple[UU
         )
         db.add(invoice)
         db.flush()
+        version = InvoiceVersion(
+            organization_id=seeded_tenant.organization_one_id,
+            invoice_id=invoice.id,
+            version_number=1,
+            origin="DIRECT_ENTRY",
+            vendor_id=vendor.id,
+            invoice_number=invoice.invoice_number,
+            invoice_date=invoice.invoice_date,
+            currency=invoice.currency,
+            subtotal=invoice.subtotal,
+            tax=invoice.tax,
+            total=invoice.total,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=seeded_tenant.user_one_id,
+        )
+        db.add(version)
+        db.flush()
+        invoice.current_version_id = version.id
         return vendor.id, invoice.id
 
 
@@ -176,6 +200,58 @@ def test_correction_denial_does_not_change_invoice(api_context, seeded_tenant):
         attempted_entity_type="invoice",
         attempted_entity_id=invoice_id,
     )
+
+
+def test_pointerless_invoice_rejects_correction_before_mutation_or_success_audit(
+    api_context,
+    seeded_tenant,
+    grant_permissions,
+):
+    vendor_id, invoice_id = _seed_invoice(
+        api_context,
+        seeded_tenant,
+        InvoiceStatus.NEEDS_REVIEW,
+    )
+    grant_permissions(
+        seeded_tenant.user_one_id,
+        seeded_tenant.organization_one_id,
+        P.INVOICE_CORRECT,
+    )
+    with api_context.session_factory.begin() as db:
+        invoice = db.get(Invoice, invoice_id)
+        invoice.current_version_id = None
+
+    response = api_context.client.patch(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
+        f"/invoices/{invoice_id}/review",
+        headers=seeded_tenant.headers_for_one(),
+        json={
+            "vendor_id": str(vendor_id),
+            "invoice_number": "MUST-NOT-BE-WRITTEN",
+            "currency": "USD",
+            "subtotal": "800.00",
+            "tax": "144.00",
+            "total": "944.00",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Invoice has no valid authoritative current version."
+    }
+    with api_context.session_factory() as db:
+        invoice = db.get(Invoice, invoice_id)
+        assert invoice.status == InvoiceStatus.NEEDS_REVIEW
+        assert invoice.invoice_number == "MATERIAL-001"
+        assert invoice.currency == "INR"
+        assert invoice.subtotal == Decimal("100.00")
+        assert invoice.tax == Decimal("18.00")
+        assert invoice.total == Decimal("118.00")
+        assert db.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(AuditEvent.event_type == "invoice.updated_after_review")
+        ) == 0
 
 
 def test_vendor_creation_denial_is_safe_and_secret_free(api_context, seeded_tenant):

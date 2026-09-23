@@ -34,15 +34,18 @@ from app.schemas.invoice import (
     WorkflowExceptionRequest,
 )
 from app.services.errors import (
+    AuthoritativeInvoiceStateError,
     InvalidInvoiceStatusTransition,
     ResourceNotFoundError,
 )
 from app.services.extraction import extract_invoice_document
 from app.services.invoice import (
+    InvoiceReadProjection,
     attach_document,
     create_invoice,
     get_invoice,
     get_invoice_document,
+    get_invoice_read,
     list_invoices,
     update_invoice_after_review,
     validate_and_persist_invoice,
@@ -62,6 +65,25 @@ router = APIRouter(
 )
 
 
+def _get_invoice_read_or_conflict(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_id: UUID,
+) -> InvoiceReadProjection:
+    try:
+        return get_invoice_read(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+    except AuthoritativeInvoiceStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+
 @router.post(
     "",
     response_model=InvoiceRead,
@@ -74,7 +96,7 @@ def create_invoice_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return create_invoice(
+        invoice = create_invoice(
             db,
             organization_id=organization_id,
             actor_user_id=tenant.user_id,
@@ -85,6 +107,11 @@ def create_invoice_endpoint(
             subtotal=payload.subtotal,
             tax=payload.tax,
             total=payload.total,
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice.id,
         )
     except ResourceNotFoundError as error:
         raise HTTPException(
@@ -107,11 +134,17 @@ def list_invoices_endpoint(
         le=100,
     ),
 ) -> list[InvoiceRead]:
-    return list_invoices(
-        db,
-        organization_id=organization_id,
-        limit=limit,
-    )
+    try:
+        return list_invoices(
+            db,
+            organization_id=organization_id,
+            limit=limit,
+        )
+    except AuthoritativeInvoiceStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
 
 @router.post(
@@ -330,7 +363,12 @@ def update_invoice_after_review_endpoint(
     """
 
     try:
-        return update_invoice_after_review(
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        update_invoice_after_review(
             db,
             organization_id=organization_id,
             actor_user_id=tenant.user_id,
@@ -342,6 +380,11 @@ def update_invoice_after_review_endpoint(
             subtotal=payload.subtotal,
             tax=payload.tax,
             total=payload.total,
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
     except ResourceNotFoundError as error:
@@ -459,6 +502,11 @@ async def process_invoice_workflow_endpoint(
     """
 
     try:
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
         document = db.scalar(
             select(InvoiceDocument)
             .where(
@@ -485,7 +533,7 @@ async def process_invoice_workflow_endpoint(
             document_id=document.id,
         )
 
-        return get_invoice(
+        return _get_invoice_read_or_conflict(
             db,
             organization_id=organization_id,
             invoice_id=invoice_id,
@@ -515,10 +563,20 @@ def ready_for_approval_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return InvoiceWorkflowService(db).mark_ready_for_approval(
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        InvoiceWorkflowService(db).mark_ready_for_approval(
             organization_id=organization_id,
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
     except ResourceNotFoundError as error:
@@ -555,10 +613,20 @@ def approve_invoice_workflow_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return InvoiceWorkflowService(db).approve(
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        InvoiceWorkflowService(db).approve(
             organization_id=organization_id,
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
     except ResourceNotFoundError as error:
@@ -595,10 +663,20 @@ def complete_invoice_workflow_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return InvoiceWorkflowService(db).complete(
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        InvoiceWorkflowService(db).complete(
             organization_id=organization_id,
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
     except ResourceNotFoundError as error:
@@ -626,11 +704,21 @@ def exception_invoice_workflow_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return InvoiceWorkflowService(db).exception(
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        InvoiceWorkflowService(db).exception(
             organization_id=organization_id,
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
             reason=payload.reason.strip(),
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
     except ResourceNotFoundError as error:
@@ -657,10 +745,20 @@ def restart_invoice_workflow_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return InvoiceWorkflowService(db).restart(
+        _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        InvoiceWorkflowService(db).restart(
             organization_id=organization_id,
             invoice_id=invoice_id,
             actor_user_id=tenant.user_id,
+        )
+        return _get_invoice_read_or_conflict(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
     except ResourceNotFoundError as error:
@@ -687,7 +785,7 @@ def get_invoice_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return get_invoice(
+        return _get_invoice_read_or_conflict(
             db,
             organization_id=organization_id,
             invoice_id=invoice_id,

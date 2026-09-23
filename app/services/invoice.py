@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO
@@ -11,9 +12,16 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import allowed_human_authorization_metadata, record_audit_event
 from app.domain.enums import InvoiceStatus
-from app.domain.models import Invoice, InvoiceDocument, InvoiceValidation, Vendor
+from app.domain.models import (
+    Invoice,
+    InvoiceDocument,
+    InvoiceValidation,
+    InvoiceVersion,
+    Vendor,
+)
 from app.domain.permissions import PermissionCode as P
 from app.services.errors import (
+    AuthoritativeInvoiceStateError,
     InvalidInvoiceStatusTransition,
     ResourceNotFoundError,
 )
@@ -24,6 +32,28 @@ from app.validation.invoice import (
     persist_validation_result,
     validate_invoice,
 )
+
+
+@dataclass(frozen=True)
+class InvoiceReadProjection:
+    """Stable invoice facts combined with its authoritative current version."""
+
+    id: UUID
+    organization_id: UUID
+    legal_entity_id: UUID | None
+    current_version_id: UUID
+    current_version_number: int
+    row_version: int
+    vendor_id: UUID
+    invoice_number: str | None
+    invoice_date: date | None
+    currency: str | None
+    subtotal: Decimal | None
+    tax: Decimal | None
+    total: Decimal | None
+    status: InvoiceStatus
+    created_at: datetime
+    updated_at: datetime
 
 
 def create_invoice(
@@ -45,42 +75,67 @@ def create_invoice(
         vendor_id=vendor_id,
     )
 
-    invoice = Invoice(
-        organization_id=organization_id,
-        vendor_id=vendor_id,
-        invoice_number=(
-            invoice_number.strip()
-            if invoice_number
-            else None
-        ),
-        invoice_date=invoice_date,
-        currency=(
-            currency.strip().upper()
-            if currency
-            else None
-        ),
-        subtotal=subtotal,
-        tax=tax,
-        total=total,
-        status=InvoiceStatus.RECEIVED,
-    )
+    normalized_invoice_number = invoice_number.strip() if invoice_number else None
+    normalized_currency = currency.strip().upper() if currency else None
 
-    db.add(invoice)
-    db.flush()
+    try:
+        # The legacy business-fact columns are populated only because the
+        # current physical schema still requires/supports them. Version 1 is
+        # the authoritative application record from this point onward.
+        invoice = Invoice(
+            organization_id=organization_id,
+            vendor_id=vendor_id,
+            invoice_number=normalized_invoice_number,
+            invoice_date=invoice_date,
+            currency=normalized_currency,
+            subtotal=subtotal,
+            tax=tax,
+            total=total,
+            status=InvoiceStatus.RECEIVED,
+        )
 
-    record_audit_event(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        event_type="invoice.created",
-        entity_type="invoice",
-        entity_id=invoice.id,
-    )
+        db.add(invoice)
+        db.flush()
 
-    db.commit()
-    db.refresh(invoice)
+        initial_version = InvoiceVersion(
+            organization_id=organization_id,
+            invoice_id=invoice.id,
+            version_number=1,
+            supersedes_version_id=None,
+            origin="DIRECT_ENTRY",
+            vendor_id=vendor_id,
+            invoice_number=normalized_invoice_number,
+            invoice_date=invoice_date,
+            currency=normalized_currency,
+            subtotal=subtotal,
+            tax=tax,
+            total=total,
+            source_recorded_at=None,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=actor_user_id,
+            reason=None,
+        )
+        db.add(initial_version)
+        db.flush()
 
-    return invoice
+        invoice.current_version_id = initial_version.id
+
+        record_audit_event(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            event_type="invoice.created",
+            entity_type="invoice",
+            entity_id=invoice.id,
+        )
+
+        db.commit()
+        db.refresh(invoice)
+
+        return invoice
+    except Exception:
+        db.rollback()
+        raise
 
 
 def list_invoices(
@@ -88,19 +143,82 @@ def list_invoices(
     *,
     organization_id: UUID,
     limit: int,
-) -> list[Invoice]:
-    return list(
-        db.scalars(
-            select(Invoice)
-            .where(
-                Invoice.organization_id == organization_id
-            )
-            .order_by(
-                Invoice.created_at.desc(),
-                Invoice.id,
-            )
-            .limit(limit)
+) -> list[InvoiceReadProjection]:
+    rows = db.execute(
+        _invoice_read_statement(organization_id=organization_id)
+        .order_by(
+            Invoice.created_at.desc(),
+            Invoice.id,
         )
+        .limit(limit)
+    ).all()
+
+    return [
+        _to_invoice_read_projection(invoice, version)
+        for invoice, version in rows
+    ]
+
+
+def get_invoice_read(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_id: UUID,
+) -> InvoiceReadProjection:
+    row = db.execute(
+        _invoice_read_statement(organization_id=organization_id).where(
+            Invoice.id == invoice_id
+        )
+    ).one_or_none()
+
+    if row is None:
+        raise ResourceNotFoundError(
+            "Invoice not found in this organization."
+        )
+
+    invoice, version = row
+    return _to_invoice_read_projection(invoice, version)
+
+
+def _invoice_read_statement(*, organization_id: UUID):
+    return (
+        select(Invoice, InvoiceVersion)
+        .outerjoin(
+            InvoiceVersion,
+            (InvoiceVersion.id == Invoice.current_version_id)
+            & (InvoiceVersion.invoice_id == Invoice.id)
+            & (InvoiceVersion.organization_id == Invoice.organization_id),
+        )
+        .where(Invoice.organization_id == organization_id)
+    )
+
+
+def _to_invoice_read_projection(
+    invoice: Invoice,
+    version: InvoiceVersion | None,
+) -> InvoiceReadProjection:
+    if version is None or invoice.current_version_id is None:
+        raise AuthoritativeInvoiceStateError(
+            "Invoice has no valid authoritative current version."
+        )
+
+    return InvoiceReadProjection(
+        id=invoice.id,
+        organization_id=invoice.organization_id,
+        legal_entity_id=invoice.legal_entity_id,
+        current_version_id=version.id,
+        current_version_number=version.version_number,
+        row_version=invoice.row_version,
+        vendor_id=version.vendor_id,
+        invoice_number=version.invoice_number,
+        invoice_date=version.invoice_date,
+        currency=version.currency,
+        subtotal=version.subtotal,
+        tax=version.tax,
+        total=version.total,
+        status=invoice.status,
+        created_at=invoice.created_at,
+        updated_at=invoice.updated_at,
     )
 
 

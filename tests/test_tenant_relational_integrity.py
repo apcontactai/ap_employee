@@ -7,7 +7,19 @@ from app.domain.models import Invoice, Vendor
 
 
 COMPOSITE_TENANT_CONSTRAINTS = {
-    "invoices": {"fk_invoices_vendor_organization"},
+    "invoices": {
+        "fk_invoices_vendor_organization",
+        "fk_invoices_legal_entity_organization",
+        "fk_invoices_current_version_same_invoice",
+    },
+    "invoice_versions": {
+        "fk_invoice_versions_invoice_organization",
+        "fk_invoice_versions_vendor_organization",
+        "fk_invoice_versions_supersedes_same_invoice",
+    },
+    "invoice_line_versions": {
+        "fk_invoice_line_versions_version_organization",
+    },
     "invoice_documents": {"fk_invoice_documents_invoice_organization"},
     "invoice_validations": {"fk_invoice_validations_invoice_organization"},
     "invoice_extractions": {

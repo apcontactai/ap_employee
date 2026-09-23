@@ -85,6 +85,8 @@ def test_manual_role_template_preserves_least_privilege_boundary():
     ).read_text(encoding="utf-8")
 
     assert "alembic_version" in template
+    assert "invoice_versions" in template
+    assert "invoice_line_versions" in template
     assert "OWNER TO ap_employee_migration" in template
     assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in template
     assert "REVOKE ALL PRIVILEGES ON SCHEMA public FROM ap_employee_user" in template
@@ -100,3 +102,8 @@ def test_manual_role_template_preserves_least_privilege_boundary():
     assert "GRANT REFERENCES" not in template
     assert "GRANT TRIGGER" not in template
     assert "PASSWORD '" not in template
+    update_section = template.split("GRANT UPDATE ON TABLE", 1)[1].split(
+        "TO ap_employee_user", 1
+    )[0]
+    assert "invoice_versions" not in update_section
+    assert "invoice_line_versions" not in update_section

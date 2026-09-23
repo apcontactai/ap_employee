@@ -13,7 +13,15 @@ from sqlalchemy import create_engine, inspect, select, text
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.domain.models import AuditEvent, Invoice, Organization, User, Vendor
+from app.domain.models import (
+    AuditEvent,
+    Invoice,
+    InvoiceVersion,
+    LegalEntity,
+    Organization,
+    User,
+    Vendor,
+)
 from app.domain.permissions import PermissionCode
 
 
@@ -31,7 +39,19 @@ def test_migration_seeds_only_catalog_preserves_records_and_matches_orm():
     organization, user, vendor, invoice = [uuid4() for _ in range(4)]
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys=ON"))
-        for model in (Organization, User, Vendor, Invoice, AuditEvent):
+        # Invoice now has a nullable cyclic pointer to invoice_versions. SQLite
+        # still resolves the referenced table when an invoice row is inserted,
+        # so create the version table first even though this historical test
+        # intentionally exercises only the 0008 -> 0009 migration range.
+        for model in (
+            Organization,
+            User,
+            Vendor,
+            LegalEntity,
+            InvoiceVersion,
+            Invoice,
+            AuditEvent,
+        ):
             model.__table__.create(connection)
         connection.execute(Organization.__table__.insert().values(id=organization, name="Migration organization"))
         connection.execute(User.__table__.insert().values(id=user, organization_id=organization, email="migration@example.test"))
@@ -69,7 +89,7 @@ def test_migration_seeds_only_catalog_preserves_records_and_matches_orm():
 
 def test_postgresql_offline_rbac_sql_and_single_head(monkeypatch):
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0013_postgresql_tenant_rls"]
+    assert script.get_heads() == ["0014_m2_invoice_versions"]
     assert script.get_revision("0009_rbac_foundation").down_revision == "0008_identity_membership"
     monkeypatch.setenv(
         "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"

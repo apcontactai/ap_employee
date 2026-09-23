@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     DateTime,
@@ -512,6 +513,20 @@ class Invoice(TimestampMixin, Base):
         nullable=False,
         index=True,
     )
+    legal_entity_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        nullable=True,
+    )
+    current_version_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        nullable=True,
+    )
+    row_version: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
     vendor_id: Mapped[UUID] = mapped_column(
         Uuid,
         nullable=False,
@@ -585,11 +600,233 @@ class Invoice(TimestampMixin, Base):
             ondelete="RESTRICT",
             name="fk_invoices_vendor_organization",
         ),
+        ForeignKeyConstraint(
+            ["legal_entity_id", "organization_id"],
+            ["legal_entities.id", "legal_entities.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoices_legal_entity_organization",
+        ),
+        ForeignKeyConstraint(
+            ["current_version_id", "id", "organization_id"],
+            [
+                "invoice_versions.id",
+                "invoice_versions.invoice_id",
+                "invoice_versions.organization_id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_invoices_current_version_same_invoice",
+            use_alter=True,
+        ),
+        CheckConstraint(
+            "row_version >= 1",
+            name="ck_invoices_row_version_positive",
+        ),
+        Index(
+            "ix_invoices_organization_legal_entity",
+            "organization_id",
+            "legal_entity_id",
+        ),
         Index(
             "ix_invoices_organization_vendor_number",
             "organization_id",
             "vendor_id",
             "invoice_number",
+        ),
+    )
+
+
+class InvoiceVersion(Base):
+    """Immutable authoritative header snapshot for one invoice."""
+
+    __tablename__ = "invoice_versions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    invoice_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    supersedes_version_id: Mapped[UUID | None] = mapped_column(Uuid)
+    origin: Mapped[str] = mapped_column(String(32), nullable=False)
+    vendor_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    invoice_number: Mapped[str | None] = mapped_column(String(128))
+    invoice_date: Mapped[date | None] = mapped_column(Date)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    subtotal: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    tax: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    total: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    source_recorded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    created_by_actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+    )
+    reason: Mapped[str | None] = mapped_column(String(2000))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_invoice_versions_id_organization",
+        ),
+        UniqueConstraint(
+            "id",
+            "invoice_id",
+            "organization_id",
+            name="uq_invoice_versions_id_invoice_organization",
+        ),
+        UniqueConstraint(
+            "invoice_id",
+            "organization_id",
+            "version_number",
+            name="uq_invoice_versions_invoice_organization_number",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "organization_id"],
+            ["invoices.id", "invoices.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_versions_invoice_organization",
+        ),
+        ForeignKeyConstraint(
+            ["vendor_id", "organization_id"],
+            ["vendors.id", "vendors.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_versions_vendor_organization",
+        ),
+        ForeignKeyConstraint(
+            ["supersedes_version_id", "invoice_id", "organization_id"],
+            [
+                "invoice_versions.id",
+                "invoice_versions.invoice_id",
+                "invoice_versions.organization_id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_invoice_versions_supersedes_same_invoice",
+        ),
+        CheckConstraint(
+            "version_number >= 1",
+            name="ck_invoice_versions_number_positive",
+        ),
+        CheckConstraint(
+            "origin IN ('LEGACY_BACKFILL', 'DIRECT_ENTRY', "
+            "'HUMAN_CORRECTION', 'PROMOTION')",
+            name="ck_invoice_versions_origin",
+        ),
+        CheckConstraint(
+            "created_by_actor_type IN ('HUMAN', 'DETERMINISTIC_ENGINE', "
+            "'INTEGRATION', 'SYSTEM')",
+            name="ck_invoice_versions_actor_type",
+        ),
+        CheckConstraint(
+            "currency IS NULL OR length(trim(currency)) > 0",
+            name="ck_invoice_versions_currency_nonempty",
+        ),
+        CheckConstraint(
+            "reason IS NULL OR length(trim(reason)) > 0",
+            name="ck_invoice_versions_reason_nonempty",
+        ),
+        CheckConstraint(
+            "origin <> 'HUMAN_CORRECTION' OR "
+            "(created_by_actor_type = 'HUMAN' "
+            "AND created_by_user_id IS NOT NULL "
+            "AND reason IS NOT NULL)",
+            name="ck_invoice_versions_human_correction_attribution",
+        ),
+        CheckConstraint(
+            "origin <> 'LEGACY_BACKFILL' OR "
+            "(created_by_actor_type = 'SYSTEM' "
+            "AND created_by_user_id IS NULL "
+            "AND supersedes_version_id IS NULL)",
+            name="ck_invoice_versions_legacy_backfill_provenance",
+        ),
+        Index("ix_invoice_versions_organization_id", "organization_id"),
+        Index(
+            "ix_invoice_versions_organization_vendor",
+            "organization_id",
+            "vendor_id",
+        ),
+        Index(
+            "ix_invoice_versions_supersedes_version_id",
+            "supersedes_version_id",
+        ),
+    )
+
+
+class InvoiceLineVersion(Base):
+    """Immutable line snapshot owned by one authoritative invoice version."""
+
+    __tablename__ = "invoice_line_versions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    invoice_version_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    line_position: Mapped[int] = mapped_column(Integer, nullable=False)
+    description: Mapped[str | None] = mapped_column(String(2000))
+    item_reference: Mapped[str | None] = mapped_column(String(255))
+    hsn_sac: Mapped[str | None] = mapped_column(String(32))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    unit: Mapped[str | None] = mapped_column(String(64))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    discount_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    taxable_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    line_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_invoice_line_versions_id_organization",
+        ),
+        UniqueConstraint(
+            "organization_id",
+            "invoice_version_id",
+            "line_position",
+            name="uq_invoice_line_versions_version_position",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_version_id", "organization_id"],
+            ["invoice_versions.id", "invoice_versions.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_line_versions_version_organization",
+        ),
+        CheckConstraint(
+            "line_position >= 1",
+            name="ck_invoice_line_versions_position_positive",
+        ),
+        CheckConstraint(
+            "description IS NULL OR length(trim(description)) > 0",
+            name="ck_invoice_line_versions_description_nonempty",
+        ),
+        CheckConstraint(
+            "item_reference IS NULL OR length(trim(item_reference)) > 0",
+            name="ck_invoice_line_versions_item_reference_nonempty",
+        ),
+        CheckConstraint(
+            "hsn_sac IS NULL OR length(trim(hsn_sac)) > 0",
+            name="ck_invoice_line_versions_hsn_sac_nonempty",
+        ),
+        CheckConstraint(
+            "unit IS NULL OR length(trim(unit)) > 0",
+            name="ck_invoice_line_versions_unit_nonempty",
         ),
     )
 

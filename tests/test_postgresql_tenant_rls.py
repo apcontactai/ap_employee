@@ -43,6 +43,8 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 PROTECTED_TABLES = {
     "vendors",
     "invoices",
+    "invoice_versions",
+    "invoice_line_versions",
     "invoice_documents",
     "invoice_validations",
     "invoice_extractions",

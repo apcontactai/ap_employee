@@ -90,6 +90,7 @@ FastAPI backend;
 PostgreSQL/SQLAlchemy/Alembic structure;
 organization-scoped domain objects;
 invoices;
+immutable authoritative invoice versions and correction history;
 vendors;
 document attachment;
 AI extraction;
@@ -109,19 +110,13 @@ The current implementation should not be thrown away blindly, but it should also
 
 5. Current Final V1 Completion Estimate
 
-The repository audit estimated the current implementation at approximately:
+The repository audit's earlier estimate of approximately 14% predated completed
+M1 and the accepted M2 authoritative invoice foundation. It is no longer a
+current completion measure.
 
-~14% of the locked Final V1 target
-
-This is a weighted product estimate, not a file-count estimate.
-
-It reflects that some useful foundations exist while most deep AP automation, production security, compliance, matching, reliable autonomy, integrations and production UI remain incomplete or absent.
-
-Therefore approximately:
-
-~86% of the Final V1 capability remains to be built, integrated, hardened or replaced.
-
-This percentage is directional and should be updated after major implementation milestones.
+No replacement percentage has been assigned at this checkpoint. Most deep AP
+automation, production deployment work, compliance, matching, reliable
+autonomy, integrations and production UI remain incomplete or absent.
 
 6. Backend Foundation
 FastAPI Application
@@ -197,7 +192,8 @@ However:
 
 production IdP/deployment configuration remains incomplete;
 the complete Final V1 authority model is absent;
-M1.4 legal-entity scope exists but is not yet integrated into M2+ resource models;
+M1.4 legal-entity scope now protects controlled correction of invoices with a
+non-null legal entity, while broader M2+ resource integration remains incomplete;
 M1.5 RLS is present in source but live PostgreSQL enforcement is not yet executed/verified;
 bootstrap/identity/authorization and mixed pre-tenant audit tables remain intentionally outside RLS;
 additional tenant relationships introduced by later milestones must receive equivalent integrity and RLS treatment.
@@ -236,7 +232,7 @@ onboarding/configuration.
 
 Status: PARTIAL — M1.4 foundation implemented
 
-Organization-owned LegalEntity, Registration and explicit membership-to-legal-entity scope models now exist with active/inactive lifecycle, composite tenant integrity and default-deny server-side scope evaluation. `/api/v1/me` exposes only the caller's active explicitly assigned legal-entity scope. No production administration path or invoice/compliance integration exists yet; see section 130.
+Organization-owned LegalEntity, Registration and explicit membership-to-legal-entity scope models now exist with active/inactive lifecycle, composite tenant integrity and default-deny server-side scope evaluation. `/api/v1/me` exposes only the caller's active explicitly assigned legal-entity scope. Controlled correction now enforces explicit active scope for an invoice with a non-null legal entity; production administration and compliance integration remain missing. See sections 33 and 130.
 
 This foundation is required for later serious GST/compliance and multi-entity AP behavior, but it does not implement those capabilities.
 
@@ -306,27 +302,21 @@ MUST BUILD.
 
 16. Invoice Persistence
 
-Status: PARTIAL
+Status: PARTIAL — AUTHORITATIVE VERSION FOUNDATION IMPLEMENTED
 
-Current Invoice model stores information including:
+`Invoice` is now the stable organization-owned aggregate for identity,
+legal-entity ownership, lifecycle, the current-version pointer and optimistic
+row version. Authoritative vendor/header/financial facts are read from the
+referenced `InvoiceVersion`.
 
-organization;
-vendor;
-invoice number;
-invoice date;
-currency;
-subtotal;
-tax;
-total;
-status.
-
-Useful basic invoice identity/facts exist.
-
-However, financial facts are currently mutable on the invoice record rather than using the locked immutable InvoiceVersion architecture.
+The original vendor/header/financial columns remain physically present on
+`Invoice` for migration compatibility and initial creation seeding. They are no
+longer authoritative for API reads, internal business logic or corrections,
+and controlled corrections do not dual-write them.
 
 17. Immutable Invoice Versions
 
-Status: MISSING
+Status: IMPLEMENTED — M2 AUTHORITATIVE INVOICE FOUNDATION ACCEPTED
 
 The target architecture requires:
 
@@ -334,15 +324,32 @@ Invoice
 â†’ InvoiceVersion
 â†’ InvoiceLineVersion
 
-Human corrections must create new authoritative versions rather than silently rewriting historical facts.
+Migration `0014_m2_invoice_versions` implements this relationship with
+tenant-safe and same-invoice constraints. Existing structurally valid invoices
+received an initial version without inventing legal entities, actors, evidence
+or lines.
 
-MUST BUILD.
+New invoice creation atomically creates authoritative Version 1. API reads and
+the current validation, duplicate, workflow-readiness, reconciliation and
+Employee-action consumers resolve business facts through
+`Invoice.current_version_id` without falling back to legacy invoice facts.
+
+Authorized human corrections append a complete immutable N+1 snapshot,
+preserve N, copy the current line snapshot, move the current pointer, increment
+the aggregate row version once and write the success audit in one transaction.
+They use strict strong `If-Match` validation and PostgreSQL row locking.
 
 18. Invoice Line Items
 
-Status: MISSING / NOT ADEQUATE FOR FINAL V1
+Status: PARTIAL — IMMUTABLE LINE-VERSION FOUNDATION IMPLEMENTED
 
-Current core invoice model is header-oriented.
+`InvoiceLineVersion` provides tenant-owned immutable line snapshots associated
+with an authoritative invoice version. A correction copies the complete
+current line snapshot into fresh N+1 rows; zero-line versions remain valid.
+
+Current invoice creation and correction APIs do not author or edit lines. The
+broader product remains header-oriented until later M2 evidence/extraction and
+promotion work supplies authoritative line data.
 
 Final V1 requires authoritative line-level data for meaningful:
 
@@ -353,7 +360,8 @@ TDS context;
 accounting;
 reconciliation.
 
-MUST BUILD.
+MUST BUILD the remaining line-authoring, evidence/promotion and downstream
+integration behavior.
 
 19. Invoice Status Machine
 
@@ -501,7 +509,8 @@ Current AI output is stored separately from the authoritative invoice.
 
 This is correct.
 
-However, the Final V1 promotion/version/evidence architecture does not yet exist.
+The immutable invoice-version foundation now exists. Explicit candidate
+promotion and the complete evidence architecture do not yet exist.
 
 28. Extraction Evidence
 
@@ -565,7 +574,7 @@ MUST FIX during extraction/runtime redesign.
 
 32. Deterministic Invoice Validation
 
-Status: PARTIAL
+Status: PARTIAL — CURRENT-VERSION INPUT CUTOVER IMPLEMENTED
 
 Current deterministic validation infrastructure exists and is persisted.
 
@@ -575,26 +584,35 @@ However:
 
 exact validation depth remains limited relative to Final V1;
 multiple validation paths exist;
-version binding does not exist;
-corrections can leave historical validation stale;
+validation reads the current authoritative invoice version, but persisted
+validation results are not yet bound to an input version/fingerprint;
+corrections do not yet invalidate or recompute historical validation results;
 validation result integration with Employee runtime is inconsistent.
 33. Human Review / Correction
 
-Status: PARTIAL
+Status: IMPLEMENTED FOR THE CURRENT M2 CORRECTION FOUNDATION
 
-Current invoice review/correction behavior exists.
+The review endpoint is a controlled complete-snapshot correction command. It
+requires `invoice.correct`, server-derived human identity and strict strong
+`If-Match`; locks the stable invoice; creates immutable N+1 with predecessor,
+actor, reason and changed-field provenance; copies line snapshots; advances the
+pointer and row version; and records version-aware audit evidence atomically.
 
-However, it mutates current invoice data rather than creating immutable authoritative versions.
+For an invoice with a non-null `legal_entity_id`, correction requires explicit
+active scope to that active same-organization legal entity. A legacy invoice
+whose legal entity remains unresolved (`NULL`) retains transitional
+organization-level correction authority under active membership and
+`invoice.correct`; no legal entity is inferred or assigned by correction.
 
-Dependent results are not robustly invalidated/recomputed.
-
-This must be replaced by the version-aware correction architecture.
+Dependent validation/reconciliation/approval-style results are not yet bound,
+invalidated or recomputed and remain later M2 work.
 
 34. Current Reconciliation
 
-Status: PARTIAL
+Status: PARTIAL — CURRENT-VERSION INPUT CUTOVER IMPLEMENTED
 
-Current reconciliation compares stored invoice data against AI-extracted data.
+Current reconciliation compares current authoritative `InvoiceVersion` data
+against AI-extracted data.
 
 It can identify:
 
@@ -606,7 +624,9 @@ This is useful as:
 
 Document/Extraction â†” Invoice reconciliation
 
-It is not the full Final V1 reconciliation subsystem.
+It is not the full Final V1 reconciliation subsystem, and its persisted results
+are not yet version/fingerprint-bound or automatically made stale after a
+correction.
 
 35. PO Matching
 
@@ -1238,25 +1258,33 @@ MUST BUILD.
 
 84. Concurrency Control
 
-Status: MISSING / INSUFFICIENT
+Status: PARTIAL — CONTROLLED INVOICE CORRECTIONS IMPLEMENTED
 
-No comprehensive Final V1 row-version/locking/concurrency strategy exists.
+Invoice correction uses a strict strong row-version `If-Match` precondition and
+`SELECT ... FOR UPDATE` on the stable tenant-owned invoice. Competing
+corrections serialize; one advances `row_version` and a stale competitor fails
+without overwriting it. This behavior has real disposable-PostgreSQL
+concurrency coverage.
 
-MUST BUILD.
+A comprehensive Final V1 concurrency/idempotency strategy for other aggregates
+and operations remains to be built.
 
 85. Row Versioning
 
-Status: MISSING
+Status: PARTIAL — INVOICE AGGREGATE IMPLEMENTED
 
-Important mutable aggregates require version-aware mutation.
-
-MUST BUILD.
+`Invoice.row_version` starts at 1, is exposed through strong ETags on applicable
+responses and increments exactly once per accepted controlled correction.
+Other important mutable aggregates still require version-aware mutation where
+appropriate.
 
 86. Transaction Boundaries
 
 Status: PARTIAL / INCONSISTENT
 
-Current services frequently commit internally.
+Current services frequently commit internally. Controlled invoice correction
+is now an explicit exception: version, copied lines, pointer, row-version and
+success audit changes share one transaction and roll back together.
 
 Final architecture requires business use cases to define atomic transaction boundaries.
 
@@ -1531,14 +1559,13 @@ Retain concepts selectively, not every current implementation detail.
 
 Major redesign/refactor is required for:
 
-Invoice mutable financial data
+legacy Invoice financial-column retirement after the authoritative cutover
 Invoice status architecture
 Workflow service
 Employee runtime
 Planner
 Decisioning
 Action gating
-Human correction
 Validation versioning
 Audit semantics
 Transaction boundaries
@@ -1603,8 +1630,7 @@ segregation of duties
 
 legal entities / registrations
 
-immutable invoice versions
-invoice line versions
+authoritative invoice-line population and downstream use
 field promotion
 input fingerprints
 
@@ -1686,7 +1712,9 @@ APPROVALS
 TDS
 BANK CHANGE
 
-on top of the current mutable invoice/workflow architecture and later rebuild them again for InvoiceVersion/controlled actions.
+on top of the remaining legacy workflow and unversioned derived-result
+architecture and later rebuild them around authoritative versions and
+controlled actions.
 
 Therefore foundational architecture migration comes first.
 
@@ -1698,7 +1726,8 @@ Before deep AP feature expansion, the highest-impact foundations are:
 
 2. production-target identity / tenant / authority foundation
 
-3. authoritative versioned invoice/document/extraction model
+3. remaining document/extraction/promotion and derived-result binding around
+the implemented authoritative invoice-version model
 
 4. durable jobs + idempotency + transaction strategy
 
@@ -2031,7 +2060,7 @@ Cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE` requests require a sepa
 
 Session creation and revocation are audited with the local human actor and session record ID, never raw tokens, CSRF values, bearer tokens or OIDC claims. Because AuditEvent remains organization-partitioned, the User's required legacy organization association is used only to place authentication evidence; it grants no membership or authority.
 
-Migration `0010_browser_sessions` follows `0009_rbac_foundation` and is now the source migration head. It creates only `browser_sessions`, its restrictive User foreign key, digest uniqueness/checks and lookup/expiry indexes. Migrations 0001–0009 were not changed, existing records are preserved, and downgrade removes only the new session table. During post-implementation review, the migration was successfully applied through the real Alembic path `0009_rbac_foundation` → `0010_browser_sessions` to the primary local development PostgreSQL database `ap_employee`. `alembic current` subsequently confirmed `0010_browser_sessions (head)`, and direct schema inspection confirmed the `browser_sessions` table with the expected columns. The migration was applied earlier than intended because `TEST_DATABASE_URL` was not defined in the PowerShell environment, so an attempted test-database override did not select a separate disposable database. No stamp, manual schema creation, rollback or repair was used.
+Migration `0010_browser_sessions` follows `0009_rbac_foundation` and was then the source migration head. It creates only `browser_sessions`, its restrictive User foreign key, digest uniqueness/checks and lookup/expiry indexes. Migrations 0001–0009 were not changed, existing records are preserved, and downgrade removes only the new session table. During post-implementation review, the migration was successfully applied through the real Alembic path `0009_rbac_foundation` → `0010_browser_sessions` to the primary local development PostgreSQL database `ap_employee`. `alembic current` subsequently confirmed `0010_browser_sessions (head)`, and direct schema inspection confirmed the `browser_sessions` table with the expected columns. The migration was applied earlier than intended because `TEST_DATABASE_URL` was not defined in the PowerShell environment, so an attempted test-database override did not select a separate disposable database. No stamp, manual schema creation, rollback or repair was used.
 
 Validation: focused M1.3.3 tests â€” 29 passed, 0 failed, with 5 framework/Alembic deprecation warnings. The requested M1.3.3 plus OIDC, self-context, external-identity, membership, authorization and development-bootstrap regression set â€” 161 passed, 0 failed, with 7 warnings. Full backend suite â€” 200 passed, 0 failed, with 12 existing framework/Alembic deprecation warnings. Coverage includes token entropy/distinctness and digest-only storage, bounded expiry, secret-free and atomic audit evidence, valid/unknown/expired/revoked/missing-user authentication, absence of membership/permission creation, live membership/RBAC changes, all credential ambiguity combinations, bearer/development regressions, cookie flags, session-bound CSRF and token non-substitution, safe methods, bearer mutations, exact atomic session revocation, cookie clearing, idempotent/invalid logout, unrelated-session preservation and PostgreSQL offline migration SQL.
 
@@ -2057,7 +2086,7 @@ Successful browser login is evidenced by the existing atomic `authentication.bro
 
 New configuration is limited to `OIDC_CLIENT_ID`, redacted `OIDC_CLIENT_SECRET`, exact `OIDC_REDIRECT_URI`, redacted Fernet `OIDC_LOGIN_TRANSACTION_KEY`, bounded `OIDC_LOGIN_TRANSACTION_LIFETIME_SECONDS`, `BROWSER_FRONTEND_ORIGIN` and local `BROWSER_POST_LOGIN_PATH`. Browser login fails closed when required configuration is absent. Redirect/frontend URLs and all discovered provider endpoints must use HTTPS outside development/testing. The implementation remains provider-neutral and selects no production OIDC vendor.
 
-Migration `0011_oidc_login_transactions` follows `0010_browser_sessions` and is the source migration head. It creates only the short-lived OIDC transaction table with digest/ciphertext/path/timestamp checks, unique state digest and expiry index. Historical migrations 0001–0010 are unchanged. SQLite migration/schema comparison and PostgreSQL offline SQL passed. After implementation review, migration `0011_oidc_login_transactions` was deliberately applied through the real Alembic path `0010_browser_sessions` → `0011_oidc_login_transactions` to the verified primary local development `ap_employee` PostgreSQL database. `alembic current` confirmed `0011_oidc_login_transactions (head)`, and direct schema inspection confirmed the expected OIDC login transaction table and columns.
+Migration `0011_oidc_login_transactions` follows `0010_browser_sessions` and was then the source migration head. It creates only the short-lived OIDC transaction table with digest/ciphertext/path/timestamp checks, unique state digest and expiry index. Historical migrations 0001–0010 are unchanged. SQLite migration/schema comparison and PostgreSQL offline SQL passed. After implementation review, migration `0011_oidc_login_transactions` was deliberately applied through the real Alembic path `0010_browser_sessions` → `0011_oidc_login_transactions` to the verified primary local development `ap_employee` PostgreSQL database. `alembic current` confirmed `0011_oidc_login_transactions (head)`, and direct schema inspection confirmed the expected OIDC login transaction table and columns.
 
 Validation: focused M1.3.4 tests — 31 passed, 0 failed, with 5 existing framework/Alembic deprecation warnings. Requested M1.1–M1.3.4 identity, bearer, session, CSRF, membership, RBAC, bootstrap and migration regressions — 194 passed, 0 failed, with 13 warnings. Full backend suite — 231 passed, 0 failed, with 15 warnings. Tests use real RSA signature verification and deterministic mocked discovery/JWKS/token HTTP. Coverage includes S256 construction/provider advertisement, random state/nonce/correlation and digest-only storage, encrypted verifier recovery, browser binding, successful callback/session use, exact identity binding, ignored authority/email claims, missing/unknown/expired/replayed state, nonce mismatch, issuer/audience/signature/expiry/iat failures, code rejection, malformed responses, provider outages, open redirects, atomic concurrent consumption, expired-row pruning, cookie issuance timing, secret-free audit evidence, configuration secrecy and all earlier authentication/authorization boundaries.
 
@@ -2093,7 +2122,7 @@ The authorization service now provides a narrow legal-entity-scope evaluator and
 
 No LegalEntity, Registration or scope CRUD endpoint and no new permission were introduced. The slice has no production scope-mutation path, so it does not claim audit completeness or fabricate audit events for test/bootstrap setup. Future production administration of these records must be permission-controlled and auditable without unnecessarily logging registration identifiers.
 
-Migration `0012_legal_entity_authority` follows `0011_oidc_login_transactions` and is the source migration head. It creates only `legal_entities`, `registrations` and `membership_legal_entity_scopes`; adds restrictive ownership/composite tenant foreign keys, organization/entity uniqueness, lifecycle and non-empty/value-period checks, and supporting indexes; creates no default legal entities, registrations, scopes, roles or permissions; and leaves all existing records/tables unchanged. Historical migrations 0001–0011 remain unchanged. SQLite migration/schema-alignment validation and PostgreSQL offline SQL inspection passed, including both intended composite tenant constraints. Migration 0012 was subsequently applied successfully to the primary local PostgreSQL development database from revision 0011, and Alembic confirmed `0012_legal_entity_authority (head)` afterward. This validates successful migration execution on the local PostgreSQL development target; it does not constitute disposable-database, production, RLS or broader PostgreSQL security validation.
+Migration `0012_legal_entity_authority` follows `0011_oidc_login_transactions` and was then the source migration head. It creates only `legal_entities`, `registrations` and `membership_legal_entity_scopes`; adds restrictive ownership/composite tenant foreign keys, organization/entity uniqueness, lifecycle and non-empty/value-period checks, and supporting indexes; creates no default legal entities, registrations, scopes, roles or permissions; and leaves all existing records/tables unchanged. Historical migrations 0001–0011 remain unchanged. SQLite migration/schema-alignment validation and PostgreSQL offline SQL inspection passed, including both intended composite tenant constraints. Migration 0012 was subsequently applied successfully to the primary local PostgreSQL development database from revision 0011, and Alembic confirmed `0012_legal_entity_authority (head)` afterward. This validates successful migration execution on the local PostgreSQL development target; it does not constitute disposable-database, production, RLS or broader PostgreSQL security validation.
 
 Validation: focused M1.4 plus identity/membership/RBAC/auth/self-context/migration/schema-alignment suite — 83 passed, 0 failed, with 18 existing dependency/Alembic deprecation warnings. Full backend suite — 246 passed, 0 failed, with 18 warnings. Frontend authenticated-session tests — 12 passed, 0 failed; ESLint, TypeScript `tsc --noEmit` and the Next.js production build passed. Coverage includes explicit active scope, default deny, permission/scope conjunction, inactive membership/entity denial, cross-organization and unknown UUID denial, database rejection of cross-organization scope and Registration relationships, legacy `User.organization_id` and provider/browser claim non-authority, unchanged organization-only RBAC behavior, `/me` filtering, data preservation, ORM/schema agreement and PostgreSQL offline composite-constraint SQL.
 
@@ -2107,7 +2136,7 @@ M1.5 keeps the existing explicit organization filters, active OrganizationMember
 
 The trusted organization is retained only in that request Session's in-memory metadata. PostgreSQL receives it through `set_config('app.current_organization_id', <validated UUID>, true)`, making the database value transaction-local. A SQLAlchemy transaction-begin hook reapplies the same already-validated organization when current legacy services commit or roll back and then open another transaction in the same request. A Session cannot switch to a different organization. Closing the request Session rolls back any open transaction; transaction-local state is not copied into the pooled connection or another Session. Missing context produces NULL/false policy predicates and therefore fails closed on protected rows.
 
-Migration `0013_postgresql_tenant_rls` follows `0012_legal_entity_authority` and is now the source migration head. It enables and forces RLS, including for the current table owner, and creates one `USING` plus `WITH CHECK` policy on each of these current tenant-owned business/master-data tables:
+Migration `0013_postgresql_tenant_rls` follows `0012_legal_entity_authority` and was then the source migration head. It enables and forces RLS, including for the current table owner, and creates one `USING` plus `WITH CHECK` policy on each of these current tenant-owned business/master-data tables:
 
 - `vendors`
 - `invoices`
@@ -2287,10 +2316,41 @@ regression had not yet been run.
 The finished working-tree scope contains only the combined criterion 9,
 criterion 3 and frontend organization-contract implementation/tests plus M1
 documentation closure. No migration, schema, grant or RLS implementation was
-changed by these acceptance fixes. No M2 work was started.
+changed by these acceptance fixes. At that M1 acceptance point, no M2 work had
+started.
 
 M1 implementation acceptance is complete. This does not mean Final V1 is
 complete or that the system is production-ready. In particular, a production
 OIDC provider/deployment has not been selected, configured or end-to-end
 validated; production secrets, infrastructure and launch controls remain
 separate work.
+
+136. M2 Authoritative Invoice Foundation — Documentation Checkpoint #1
+
+Status: IMPLEMENTED AND ACCEPTED / M2 REMAINS IN PROGRESS
+
+Migration `0014_m2_invoice_versions` follows
+`0013_postgresql_tenant_rls` and is the current source Alembic head. It is
+accepted and applied. It adds the stable invoice legal-entity/current-version/
+row-version foundation, immutable authoritative invoice and line-version
+tables, tenant-safe and same-invoice relationships, legacy Version 1 backfill,
+FORCE RLS and restricted runtime privileges. Unresolved legacy invoice
+legal-entity ownership remains `NULL`; the migration does not infer it.
+
+The accepted application slices now create Version 1 atomically, use the
+current version for invoice API reads and current internal business consumers,
+and append controlled human correction versions without writing corrected
+facts back to legacy invoice columns. Correction copies line snapshots,
+preserves immutable history, uses strict strong `If-Match` plus PostgreSQL row
+locking, enforces the correction legal-entity rule described in section 33,
+and commits the new version, lines, pointer, row version and success audit as
+one unit. The correction implementation was accepted with the normal suite and
+real disposable-PostgreSQL concurrency validation.
+
+M2 is not complete. Remaining work includes the document/evidence foundation;
+immutable extraction attempts and candidates; explicit candidate-to-authority
+promotion; binding important derived results to input/version identities;
+fingerprints and stale-result detection/invalidation; frontend distinction
+among evidence, candidates and authoritative truth; lifecycle integration; and
+the remaining M2 integration and acceptance verification. AI/extraction output
+remains non-authoritative unless explicitly promoted under later policy.

@@ -402,6 +402,29 @@ Build the authoritative financial-data foundation before implementing deep AP co
 
 This milestone prevents GST, matching and approvals from being built against mutable prototype invoice fields and then rebuilt later.
 
+Status: IN PROGRESS — AUTHORITATIVE INVOICE FOUNDATION ACCEPTED
+
+Implemented and accepted through documentation checkpoint #1:
+
+- the stable Invoice aggregate now points to immutable authoritative
+  InvoiceVersion snapshots and carries an optimistic row version;
+- existing valid invoices were safely backfilled by migration
+  `0014_m2_invoice_versions`, and new invoices atomically create Version 1;
+- API reads and current internal business consumers use the current
+  authoritative version without legacy-fact fallback;
+- controlled human corrections append N+1, preserve and copy the current line
+  snapshot, advance the pointer/row version under `If-Match` plus PostgreSQL
+  row locking, and commit version-aware audit evidence atomically; and
+- legacy correction dual writes have stopped.
+
+The immutable line-version structure exists, but current create/correction APIs
+do not yet author or edit line facts. Sections 25–31 and the corresponding
+unfinished section 32 acceptance requirements remain M2 work: document and
+evidence modeling, immutable extraction attempts/candidates, explicit
+promotion, derived-result input binding, fingerprint/staleness handling,
+lifecycle integration, frontend evidence/candidate/authority distinction and
+remaining integration/acceptance verification. M2 is not complete.
+
 21. Invoice Aggregate
 
 Evolve toward:

@@ -27,6 +27,7 @@ from app.domain.models import (
     Invoice,
 )
 from app.services.errors import ResourceNotFoundError
+from app.services.invoice import get_invoice_with_current_version
 
 
 def get_or_create_ap_employee(
@@ -789,6 +790,13 @@ def run_employee_step(
         organization_id=organization_id,
         work_item_id=work_item_id,
     )
+
+    if work_item.invoice_id is not None:
+        get_invoice_with_current_version(
+            db,
+            organization_id=organization_id,
+            invoice_id=work_item.invoice_id,
+        )
 
     employee = get_employee(
         db,

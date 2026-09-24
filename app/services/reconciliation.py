@@ -10,12 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain.models import (
-    Invoice,
     InvoiceExtraction,
     InvoiceReconciliation,
     Vendor,
 )
 from app.services.errors import ResourceNotFoundError
+from app.services.invoice import get_invoice_with_current_version
 
 
 ReconciliationOutcome = Literal[
@@ -385,24 +385,18 @@ def reconcile_invoice(
     # ---------------------------------------------------------
     # 1. Load invoice within the organization.
     # ---------------------------------------------------------
-    invoice = db.scalar(
-        select(Invoice).where(
-            Invoice.id == invoice_id,
-            Invoice.organization_id == organization_id,
-        )
+    invoice, current_version = get_invoice_with_current_version(
+        db,
+        organization_id=organization_id,
+        invoice_id=invoice_id,
     )
-
-    if invoice is None:
-        raise ResourceNotFoundError(
-            "Invoice not found in this organization."
-        )
 
     # ---------------------------------------------------------
     # 2. Load the invoice's vendor within the organization.
     # ---------------------------------------------------------
     vendor = db.scalar(
         select(Vendor).where(
-            Vendor.id == invoice.vendor_id,
+            Vendor.id == current_version.vendor_id,
             Vendor.organization_id == organization_id,
         )
     )
@@ -464,7 +458,7 @@ def reconcile_invoice(
             label="Vendor name",
         ),
         "invoice_number": _compare_string(
-            stored=invoice.invoice_number,
+            stored=current_version.invoice_number,
             extracted=_get_extracted_value(
                 extracted_data,
                 "invoice_number",
@@ -472,7 +466,7 @@ def reconcile_invoice(
             label="Invoice number",
         ),
         "invoice_date": _compare_date(
-            stored=invoice.invoice_date,
+            stored=current_version.invoice_date,
             extracted=_get_extracted_value(
                 extracted_data,
                 "invoice_date",
@@ -480,7 +474,7 @@ def reconcile_invoice(
             label="Invoice date",
         ),
         "currency": _compare_string(
-            stored=invoice.currency,
+            stored=current_version.currency,
             extracted=_get_extracted_value(
                 extracted_data,
                 "currency",
@@ -489,7 +483,7 @@ def reconcile_invoice(
             currency=True,
         ),
         "subtotal": _compare_money(
-            stored=invoice.subtotal,
+            stored=current_version.subtotal,
             extracted=_get_extracted_value(
                 extracted_data,
                 "subtotal",
@@ -497,7 +491,7 @@ def reconcile_invoice(
             label="Subtotal",
         ),
         "tax": _compare_money(
-            stored=invoice.tax,
+            stored=current_version.tax,
             extracted=_get_extracted_value(
                 extracted_data,
                 "tax",
@@ -505,7 +499,7 @@ def reconcile_invoice(
             label="Tax",
         ),
         "total": _compare_money(
-            stored=invoice.total,
+            stored=current_version.total,
             extracted=_get_extracted_value(
                 extracted_data,
                 "total",

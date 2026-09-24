@@ -327,6 +327,12 @@ def validate_invoice_endpoint(
             detail=str(error),
         ) from error
 
+    except AuthoritativeInvoiceStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
 
 @router.patch(
     "/{invoice_id}/review",
@@ -449,6 +455,14 @@ def reconcile_invoice_endpoint(
         ) from error
 
     except ValueError as error:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except AuthoritativeInvoiceStateError as error:
         db.rollback()
 
         raise HTTPException(

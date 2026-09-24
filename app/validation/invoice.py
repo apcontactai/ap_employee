@@ -7,7 +7,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.models import Invoice, InvoiceValidation, Vendor
+from app.domain.models import Invoice, InvoiceValidation, InvoiceVersion, Vendor
 
 
 CheckOutcome = Literal["passed", "failed", "warning"]
@@ -42,6 +42,7 @@ def check_duplicate_invoice(
     db: Session,
     *,
     invoice: Invoice,
+    current_version: InvoiceVersion,
 ) -> ValidationCheck:
     """Perform the deterministic duplicate-invoice check.
 
@@ -56,7 +57,10 @@ def check_duplicate_invoice(
     It only returns the deterministic result.
     """
 
-    if not invoice.invoice_number or not invoice.invoice_number.strip():
+    if (
+        not current_version.invoice_number
+        or not current_version.invoice_number.strip()
+    ):
         return ValidationCheck(
             code="duplicate_invoice",
             outcome="warning",
@@ -66,10 +70,17 @@ def check_duplicate_invoice(
         )
 
     duplicate = db.scalar(
-        select(Invoice.id).where(
+        select(Invoice.id)
+        .join(
+            InvoiceVersion,
+            (InvoiceVersion.id == Invoice.current_version_id)
+            & (InvoiceVersion.invoice_id == Invoice.id)
+            & (InvoiceVersion.organization_id == Invoice.organization_id),
+        )
+        .where(
             Invoice.organization_id == invoice.organization_id,
-            Invoice.vendor_id == invoice.vendor_id,
-            Invoice.invoice_number == invoice.invoice_number,
+            InvoiceVersion.vendor_id == current_version.vendor_id,
+            InvoiceVersion.invoice_number == current_version.invoice_number,
             Invoice.id != invoice.id,
         )
     )
@@ -94,6 +105,7 @@ def check_duplicate_invoice(
 def validate_invoice(
     db: Session,
     invoice: Invoice,
+    current_version: InvoiceVersion,
 ) -> InvoiceValidationResult:
     """Apply explicit, provider-independent rules to an invoice."""
 
@@ -122,7 +134,7 @@ def validate_invoice(
 
     vendor = db.scalar(
         select(Vendor).where(
-            Vendor.id == invoice.vendor_id,
+            Vendor.id == current_version.vendor_id,
             Vendor.organization_id == invoice.organization_id,
         )
     )
@@ -140,7 +152,10 @@ def validate_invoice(
             "Vendor belongs to the invoice organization.",
         )
 
-    if invoice.invoice_number and invoice.invoice_number.strip():
+    if (
+        current_version.invoice_number
+        and current_version.invoice_number.strip()
+    ):
         add(
             "passed",
             "invoice_number_present",
@@ -153,7 +168,7 @@ def validate_invoice(
             "Invoice number is required.",
         )
 
-    if invoice.invoice_date is not None:
+    if current_version.invoice_date is not None:
         add(
             "passed",
             "invoice_date_valid",
@@ -166,14 +181,14 @@ def validate_invoice(
             "Invoice date is required.",
         )
 
-    if invoice.currency and invoice.currency.strip():
+    if current_version.currency and current_version.currency.strip():
         add(
             "passed",
             "currency_present",
             "Currency is present.",
         )
 
-        if len(invoice.currency.strip()) != 3:
+        if len(current_version.currency.strip()) != 3:
             add(
                 "warning",
                 "currency_format",
@@ -188,31 +203,32 @@ def validate_invoice(
 
     _validate_money_field(
         "total",
-        invoice.total,
+        current_version.total,
         required=True,
         add=add,
     )
 
     _validate_money_field(
         "subtotal",
-        invoice.subtotal,
+        current_version.subtotal,
         required=False,
         add=add,
     )
 
     _validate_money_field(
         "tax",
-        invoice.tax,
+        current_version.tax,
         required=False,
         add=add,
     )
 
     if (
-        invoice.subtotal is not None
-        and invoice.tax is not None
-        and invoice.total is not None
+        current_version.subtotal is not None
+        and current_version.tax is not None
+        and current_version.total is not None
     ):
-        if invoice.subtotal + invoice.tax == invoice.total:
+        component_total = current_version.subtotal + current_version.tax
+        if component_total == current_version.total:
             add(
                 "passed",
                 "amount_components_match_total",
@@ -237,6 +253,7 @@ def validate_invoice(
     duplicate_check = check_duplicate_invoice(
         db,
         invoice=invoice,
+        current_version=current_version,
     )
 
     add(

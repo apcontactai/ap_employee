@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -13,13 +14,28 @@ from app.domain.models import (
     APWorkItem,
     EmployeeAction,
     Invoice,
+    InvoiceVersion,
 )
 from app.services.errors import ResourceNotFoundError
+from app.services.invoice import get_invoice_with_current_version
 from app.validation.invoice import (
     check_duplicate_invoice,
     persist_validation_result,
     validate_invoice,
 )
+
+
+@dataclass(frozen=True)
+class _InvoiceActionContext:
+    work_item: APWorkItem
+    invoice: Invoice
+    current_version: InvoiceVersion
+
+
+_AUTHORITATIVE_INVOICE_ACTIONS = frozenset({
+    "CHECK_DUPLICATE",
+    "VALIDATE_INVOICE",
+})
 
 
 def get_action(
@@ -280,6 +296,10 @@ def execute_registered_action(
             f"Action cannot execute from {action.status.value}."
         )
 
+    invoice_context = None
+    if action.action_type in _AUTHORITATIVE_INVOICE_ACTIONS:
+        invoice_context = _get_invoice_action_context(db, action)
+
     action = start_action(
         db,
         organization_id=organization_id,
@@ -305,6 +325,7 @@ def execute_registered_action(
         output = handler(
             db,
             action,
+            invoice_context,
         )
 
         return complete_action(
@@ -328,6 +349,7 @@ def execute_registered_action(
 def _initial_invoice_processing_handler(
     db: Session,
     action: EmployeeAction,
+    _: _InvoiceActionContext | None,
 ) -> dict[str, object]:
     """Safe proof-of-execution handler."""
 
@@ -376,53 +398,28 @@ def _initial_invoice_processing_handler(
 def _check_duplicate_handler(
     db: Session,
     action: EmployeeAction,
+    invoice_context: _InvoiceActionContext | None,
 ) -> dict[str, object]:
     """Perform the deterministic duplicate-invoice check."""
 
-    work_item = db.scalar(
-        select(APWorkItem).where(
-            APWorkItem.id == action.work_item_id,
-            APWorkItem.organization_id == action.organization_id,
-        )
-    )
+    if invoice_context is None:
+        raise RuntimeError("Authoritative invoice context was not resolved.")
 
-    if work_item is None:
-        raise ResourceNotFoundError(
-            "Action work item not found in this organization."
-        )
-
-    if work_item.invoice_id is None:
-        raise ValueError(
-            "Duplicate check requires the work item to reference an invoice."
-        )
-
-    invoice = db.scalar(
-        select(Invoice).where(
-            Invoice.id == work_item.invoice_id,
-            Invoice.organization_id == action.organization_id,
-        )
-    )
-
-    if invoice is None:
-        raise ResourceNotFoundError(
-            "Invoice for the action work item was not found."
-        )
+    invoice = invoice_context.invoice
+    current_version = invoice_context.current_version
 
     result = check_duplicate_invoice(
         db,
         invoice=invoice,
+        current_version=current_version,
     )
 
     return {
         "executed": True,
         "action_type": action.action_type,
         "invoice_id": str(invoice.id),
-        "invoice_number": invoice.invoice_number,
-        "vendor_id": (
-            str(invoice.vendor_id)
-            if invoice.vendor_id is not None
-            else None
-        ),
+        "invoice_number": current_version.invoice_number,
+        "vendor_id": str(current_version.vendor_id),
         "outcome": result.outcome,
         "duplicate_found": result.outcome == "failed",
         "check": result.as_dict(),
@@ -432,41 +429,20 @@ def _check_duplicate_handler(
 def _validate_invoice_handler(
     db: Session,
     action: EmployeeAction,
+    invoice_context: _InvoiceActionContext | None,
 ) -> dict[str, object]:
     """Run and persist the deterministic invoice validation."""
 
-    work_item = db.scalar(
-        select(APWorkItem).where(
-            APWorkItem.id == action.work_item_id,
-            APWorkItem.organization_id == action.organization_id,
-        )
-    )
+    if invoice_context is None:
+        raise RuntimeError("Authoritative invoice context was not resolved.")
 
-    if work_item is None:
-        raise ResourceNotFoundError(
-            "Action work item not found in this organization."
-        )
-
-    if work_item.invoice_id is None:
-        raise ValueError(
-            "Invoice validation requires the work item to reference an invoice."
-        )
-
-    invoice = db.scalar(
-        select(Invoice).where(
-            Invoice.id == work_item.invoice_id,
-            Invoice.organization_id == action.organization_id,
-        )
-    )
-
-    if invoice is None:
-        raise ResourceNotFoundError(
-            "Invoice for the action work item was not found."
-        )
+    invoice = invoice_context.invoice
+    current_version = invoice_context.current_version
 
     result = validate_invoice(
         db,
         invoice,
+        current_version,
     )
 
     validation = persist_validation_result(
@@ -479,7 +455,7 @@ def _validate_invoice_handler(
         "executed": True,
         "action_type": action.action_type,
         "invoice_id": str(invoice.id),
-        "invoice_number": invoice.invoice_number,
+        "invoice_number": current_version.invoice_number,
         "validation_id": str(validation.id),
         "is_valid": result.is_valid,
         "passed_checks": [
@@ -495,6 +471,40 @@ def _validate_invoice_handler(
             for check in result.warnings
         ],
     }
+
+
+def _get_invoice_action_context(
+    db: Session,
+    action: EmployeeAction,
+) -> _InvoiceActionContext:
+    work_item = db.scalar(
+        select(APWorkItem).where(
+            APWorkItem.id == action.work_item_id,
+            APWorkItem.organization_id == action.organization_id,
+        )
+    )
+
+    if work_item is None:
+        raise ResourceNotFoundError(
+            "Action work item not found in this organization."
+        )
+
+    if work_item.invoice_id is None:
+        raise ValueError(
+            "Invoice action requires the work item to reference an invoice."
+        )
+
+    invoice, current_version = get_invoice_with_current_version(
+        db,
+        organization_id=action.organization_id,
+        invoice_id=work_item.invoice_id,
+    )
+
+    return _InvoiceActionContext(
+        work_item=work_item,
+        invoice=invoice,
+        current_version=current_version,
+    )
 
 
 ACTION_HANDLERS = {

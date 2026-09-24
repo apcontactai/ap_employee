@@ -165,6 +165,22 @@ def get_invoice_read(
     organization_id: UUID,
     invoice_id: UUID,
 ) -> InvoiceReadProjection:
+    invoice, version = get_invoice_with_current_version(
+        db,
+        organization_id=organization_id,
+        invoice_id=invoice_id,
+    )
+    return _to_invoice_read_projection(invoice, version)
+
+
+def get_invoice_with_current_version(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_id: UUID,
+) -> tuple[Invoice, InvoiceVersion]:
+    """Load one stable invoice and its authoritative current version."""
+
     row = db.execute(
         _invoice_read_statement(organization_id=organization_id).where(
             Invoice.id == invoice_id
@@ -177,7 +193,7 @@ def get_invoice_read(
         )
 
     invoice, version = row
-    return _to_invoice_read_projection(invoice, version)
+    return invoice, _require_current_invoice_version(invoice, version)
 
 
 def _invoice_read_statement(*, organization_id: UUID):
@@ -197,10 +213,7 @@ def _to_invoice_read_projection(
     invoice: Invoice,
     version: InvoiceVersion | None,
 ) -> InvoiceReadProjection:
-    if version is None or invoice.current_version_id is None:
-        raise AuthoritativeInvoiceStateError(
-            "Invoice has no valid authoritative current version."
-        )
+    version = _require_current_invoice_version(invoice, version)
 
     return InvoiceReadProjection(
         id=invoice.id,
@@ -220,6 +233,18 @@ def _to_invoice_read_projection(
         created_at=invoice.created_at,
         updated_at=invoice.updated_at,
     )
+
+
+def _require_current_invoice_version(
+    invoice: Invoice,
+    version: InvoiceVersion | None,
+) -> InvoiceVersion:
+    if version is None or invoice.current_version_id is None:
+        raise AuthoritativeInvoiceStateError(
+            "Invoice has no valid authoritative current version."
+        )
+
+    return version
 
 
 def get_invoice(
@@ -489,7 +514,7 @@ def validate_and_persist_invoice(
     actor_user_id: UUID,
     invoice_id: UUID,
 ) -> tuple[InvoiceValidation, InvoiceValidationResult]:
-    invoice = get_invoice(
+    invoice, current_version = get_invoice_with_current_version(
         db,
         organization_id=organization_id,
         invoice_id=invoice_id,
@@ -505,6 +530,7 @@ def validate_and_persist_invoice(
         result = validate_invoice(
             db,
             invoice,
+            current_version,
         )
 
         validation = persist_validation_result(

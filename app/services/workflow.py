@@ -14,7 +14,7 @@ from app.domain.models import (
 )
 from app.domain.permissions import PermissionCode as P
 from app.services.errors import InvalidInvoiceStatusTransition
-from app.services.invoice import get_invoice
+from app.services.invoice import get_invoice, get_invoice_with_current_version
 from app.services.invoice_status import transition_invoice_status
 from app.validation.invoice import persist_validation_result, validate_invoice
 
@@ -63,7 +63,7 @@ class InvoiceWorkflowService:
         invoice_id: UUID,
         actor_user_id: UUID,
     ) -> Invoice:
-        invoice = get_invoice(
+        invoice, current_version = get_invoice_with_current_version(
             self.db,
             organization_id=organization_id,
             invoice_id=invoice_id,
@@ -104,6 +104,7 @@ class InvoiceWorkflowService:
             validation_result = validate_invoice(
                 self.db,
                 invoice,
+                current_version,
             )
 
             validation = persist_validation_result(

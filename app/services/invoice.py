@@ -15,6 +15,7 @@ from app.domain.enums import InvoiceStatus
 from app.domain.models import (
     Invoice,
     InvoiceDocument,
+    InvoiceLineVersion,
     InvoiceValidation,
     InvoiceVersion,
     Vendor,
@@ -23,8 +24,11 @@ from app.domain.permissions import PermissionCode as P
 from app.services.errors import (
     AuthoritativeInvoiceStateError,
     InvalidInvoiceStatusTransition,
+    NoInvoiceCorrectionChangesError,
     ResourceNotFoundError,
+    StaleInvoiceVersionError,
 )
+from app.services.authorization import TenantContext, require_legal_entity_scope
 from app.services.invoice_status import transition_invoice_status
 from app.storage.base import DocumentStorage
 from app.validation.invoice import (
@@ -281,14 +285,16 @@ def update_invoice_after_review(
     subtotal: Decimal | None,
     tax: Decimal | None,
     total: Decimal | None,
-) -> Invoice:
-    """Apply an explicit human correction to an invoice record.
+    reason: str,
+    expected_row_version: int,
+) -> InvoiceReadProjection:
+    """Append one complete human correction to authoritative history.
 
-    This function is intentionally separate from AI extraction.
-
-    The supplied values become the stored business record only because
-    a human actor explicitly submitted them. The function does not:
+    The supplied values become authoritative only because the authenticated
+    human explicitly submitted them. The function does not:
     - read values from AI extraction;
+    - mutate historical invoice versions;
+    - write the legacy invoice business-fact columns;
     - approve the invoice;
     - complete the invoice;
     - perform payment;
@@ -298,121 +304,179 @@ def update_invoice_after_review(
     validation/workflow operation decides whether it can progress.
     """
 
-    invoice = get_invoice(
-        db,
-        organization_id=organization_id,
-        invoice_id=invoice_id,
-    )
+    try:
+        invoice = db.scalar(
+            select(Invoice)
+            .where(
+                Invoice.id == invoice_id,
+                Invoice.organization_id == organization_id,
+            )
+            .with_for_update()
+        )
+        if invoice is None:
+            raise ResourceNotFoundError(
+                "Invoice not found in this organization."
+            )
 
-    if invoice.status not in {
-        InvoiceStatus.NEEDS_REVIEW,
-        InvoiceStatus.VALIDATION_REQUIRED,
-        InvoiceStatus.VALIDATED,
-    }:
-        raise InvalidInvoiceStatusTransition(
-            "Invoice data can only be corrected during review or "
-            "validation states."
+        # A NULL legal entity is an intentional transitional organization-level
+        # state. A real legal entity always requires explicit active scope.
+        if invoice.legal_entity_id is not None:
+            require_legal_entity_scope(
+                db,
+                TenantContext(
+                    organization_id=organization_id,
+                    user_id=actor_user_id,
+                ),
+                invoice.legal_entity_id,
+            )
+
+        current_version = None
+        if invoice.current_version_id is not None:
+            current_version = db.scalar(
+                select(InvoiceVersion).where(
+                    InvoiceVersion.id == invoice.current_version_id,
+                    InvoiceVersion.invoice_id == invoice.id,
+                    InvoiceVersion.organization_id == organization_id,
+                )
+            )
+        current_version = _require_current_invoice_version(
+            invoice,
+            current_version,
         )
 
-    _require_vendor(
-        db,
-        organization_id=organization_id,
-        vendor_id=vendor_id,
-    )
+        if invoice.row_version != expected_row_version:
+            raise StaleInvoiceVersionError(
+                "Invoice has changed since the supplied version was read."
+            )
 
-    previous_values = {
-        "vendor_id": str(invoice.vendor_id),
-        "invoice_number": invoice.invoice_number,
-        "invoice_date": (
-            invoice.invoice_date.isoformat()
-            if invoice.invoice_date is not None
-            else None
-        ),
-        "currency": invoice.currency,
-        "subtotal": (
-            format(invoice.subtotal, "f")
-            if invoice.subtotal is not None
-            else None
-        ),
-        "tax": (
-            format(invoice.tax, "f")
-            if invoice.tax is not None
-            else None
-        ),
-        "total": (
-            format(invoice.total, "f")
-            if invoice.total is not None
-            else None
-        ),
-    }
+        if invoice.status not in {
+            InvoiceStatus.NEEDS_REVIEW,
+            InvoiceStatus.VALIDATION_REQUIRED,
+            InvoiceStatus.VALIDATED,
+        }:
+            raise InvalidInvoiceStatusTransition(
+                "Invoice data can only be corrected during review or "
+                "validation states."
+            )
 
-    invoice.vendor_id = vendor_id
+        _require_vendor(
+            db,
+            organization_id=organization_id,
+            vendor_id=vendor_id,
+        )
 
-    invoice.invoice_number = (
-        invoice_number.strip()
-        if invoice_number
-        else None
-    )
+        normalized_invoice_number = (
+            invoice_number.strip() if invoice_number else None
+        )
+        normalized_currency = currency.strip().upper() if currency else None
+        normalized_reason = reason.strip()
+        proposed_values = {
+            "vendor_id": vendor_id,
+            "invoice_number": normalized_invoice_number,
+            "invoice_date": invoice_date,
+            "currency": normalized_currency,
+            "subtotal": subtotal,
+            "tax": tax,
+            "total": total,
+        }
+        changed_fields = sorted(
+            field_name
+            for field_name, proposed_value in proposed_values.items()
+            if getattr(current_version, field_name) != proposed_value
+        )
+        if not changed_fields:
+            raise NoInvoiceCorrectionChangesError(
+                "Correction does not change authoritative invoice facts."
+            )
 
-    invoice.invoice_date = invoice_date
+        current_lines = list(
+            db.scalars(
+                select(InvoiceLineVersion)
+                .where(
+                    InvoiceLineVersion.organization_id == organization_id,
+                    InvoiceLineVersion.invoice_version_id == current_version.id,
+                )
+                .order_by(
+                    InvoiceLineVersion.line_position,
+                    InvoiceLineVersion.id,
+                )
+            )
+        )
 
-    invoice.currency = (
-        currency.strip().upper()
-        if currency
-        else None
-    )
+        previous_row_version = invoice.row_version
+        new_version = InvoiceVersion(
+            organization_id=organization_id,
+            invoice_id=invoice.id,
+            version_number=current_version.version_number + 1,
+            supersedes_version_id=current_version.id,
+            origin="HUMAN_CORRECTION",
+            vendor_id=vendor_id,
+            invoice_number=normalized_invoice_number,
+            invoice_date=invoice_date,
+            currency=normalized_currency,
+            subtotal=subtotal,
+            tax=tax,
+            total=total,
+            source_recorded_at=None,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=actor_user_id,
+            reason=normalized_reason,
+        )
+        db.add(new_version)
+        db.flush()
 
-    invoice.subtotal = subtotal
-    invoice.tax = tax
-    invoice.total = total
+        for line in current_lines:
+            db.add(
+                InvoiceLineVersion(
+                    organization_id=organization_id,
+                    invoice_version_id=new_version.id,
+                    line_position=line.line_position,
+                    description=line.description,
+                    item_reference=line.item_reference,
+                    hsn_sac=line.hsn_sac,
+                    quantity=line.quantity,
+                    unit=line.unit,
+                    unit_price=line.unit_price,
+                    discount_amount=line.discount_amount,
+                    taxable_amount=line.taxable_amount,
+                    tax_amount=line.tax_amount,
+                    line_total=line.line_total,
+                )
+            )
 
-    db.flush()
+        invoice.current_version_id = new_version.id
+        invoice.row_version = previous_row_version + 1
 
-    new_values = {
-        "vendor_id": str(invoice.vendor_id),
-        "invoice_number": invoice.invoice_number,
-        "invoice_date": (
-            invoice.invoice_date.isoformat()
-            if invoice.invoice_date is not None
-            else None
-        ),
-        "currency": invoice.currency,
-        "subtotal": (
-            format(invoice.subtotal, "f")
-            if invoice.subtotal is not None
-            else None
-        ),
-        "tax": (
-            format(invoice.tax, "f")
-            if invoice.tax is not None
-            else None
-        ),
-        "total": (
-            format(invoice.total, "f")
-            if invoice.total is not None
-            else None
-        ),
-    }
+        record_audit_event(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            event_type="invoice.updated_after_review",
+            entity_type="invoice",
+            entity_id=invoice.id,
+            metadata={
+                "previous_version_id": str(current_version.id),
+                "new_version_id": str(new_version.id),
+                "previous_version_number": current_version.version_number,
+                "new_version_number": new_version.version_number,
+                "previous_row_version": previous_row_version,
+                "new_row_version": invoice.row_version,
+                "changed_fields": changed_fields,
+                "copied_line_count": len(current_lines),
+                "reason": normalized_reason,
+                "legal_entity_id": (
+                    str(invoice.legal_entity_id)
+                    if invoice.legal_entity_id is not None
+                    else None
+                ),
+                **allowed_human_authorization_metadata(P.INVOICE_CORRECT),
+            },
+        )
 
-    record_audit_event(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        event_type="invoice.updated_after_review",
-        entity_type="invoice",
-        entity_id=invoice.id,
-        metadata={
-            "previous_values": previous_values,
-            "new_values": new_values,
-            "reason": "human_review_correction",
-            **allowed_human_authorization_metadata(P.INVOICE_CORRECT),
-        },
-    )
-
-    try:
+        db.flush()
+        result = _to_invoice_read_projection(invoice, new_version)
         db.commit()
-        db.refresh(invoice)
-        return invoice
+        return result
     except Exception:
         db.rollback()
         raise

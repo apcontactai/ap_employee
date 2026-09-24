@@ -6,15 +6,19 @@ refuses the documented primary database name and refuses any non-empty target.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 import os
+from threading import Barrier
 from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
 from fastapi import HTTPException
 import pytest
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, delete, func, inspect, select, text, update
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -25,21 +29,29 @@ from app.api.identity import HumanPrincipal
 from app.audit.service import persist_material_authorization_denial
 from app.core.config import get_settings
 from app.db.session import establish_validated_tenant_context
-from app.domain.enums import MembershipStatus
+from app.domain.enums import InvoiceStatus, MembershipStatus
 from app.domain.models import (
     AuditEvent,
     Invoice,
+    InvoiceLineVersion,
+    InvoiceVersion,
     Organization,
     OrganizationMembership,
     User,
     Vendor,
 )
 from app.domain.permissions import PermissionCode as P
-from app.services.invoice import list_invoices
+from app.services.errors import StaleInvoiceVersionError
+from app.services.invoice import (
+    create_invoice,
+    list_invoices,
+    update_invoice_after_review,
+)
 from app.services.vendor import create_vendor
 
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 PROTECTED_TABLES = {
     "vendors",
     "invoices",
@@ -406,3 +418,195 @@ def test_material_denial_rolls_back_business_transaction_before_audit_commit(
         assert denial_event is not None
         assert denial_event.organization_id == pg_tenants.organization_a
         assert denial_event.actor_user_id == pg_tenants.user_a
+
+
+def test_concurrent_corrections_serialize_and_history_remains_append_only(
+    postgresql_engine,
+    pg_session_factory,
+    pg_tenants,
+):
+    with pg_session_factory() as db:
+        establish_validated_tenant_context(db, pg_tenants.organization_a)
+        invoice = create_invoice(
+            db,
+            organization_id=pg_tenants.organization_a,
+            actor_user_id=pg_tenants.user_a,
+            vendor_id=pg_tenants.vendor_a,
+            invoice_number="PG-CONCURRENT-001",
+            invoice_date=date(2026, 9, 24),
+            currency="INR",
+            subtotal=Decimal("100.00"),
+            tax=Decimal("18.00"),
+            total=Decimal("118.00"),
+        )
+        invoice_id = invoice.id
+        invoice.status = InvoiceStatus.NEEDS_REVIEW
+        db.add(
+            InvoiceLineVersion(
+                organization_id=pg_tenants.organization_a,
+                invoice_version_id=invoice.current_version_id,
+                line_position=1,
+                description="Concurrent correction line",
+                quantity=Decimal("1.000000"),
+                unit_price=Decimal("100.000000"),
+                line_total=Decimal("118.00"),
+            )
+        )
+        db.commit()
+
+    assert TEST_DATABASE_URL is not None
+    assert TEST_RUNTIME_DATABASE_URL is not None, (
+        "A runtime-role URL for the same disposable target is required."
+    )
+    migration_url = make_url(TEST_DATABASE_URL)
+    runtime_url = make_url(TEST_RUNTIME_DATABASE_URL)
+    assert runtime_url.get_backend_name() == "postgresql"
+    assert runtime_url.database == migration_url.database
+    assert runtime_url.host == migration_url.host
+    assert runtime_url.port == migration_url.port
+    assert runtime_url.username == "ap_employee_user"
+    assert runtime_url.database not in {
+        None,
+        "ap_employee",
+        "postgres",
+        "template0",
+        "template1",
+    }
+
+    # The runtime role is cluster-wide, while the approved M1.6 grant script
+    # was applied to the primary database only. Reproduce only the already
+    # approved correction-path grants on this disposable database; 0014 itself
+    # supplies SELECT/INSERT (and deliberately no UPDATE/DELETE) on history.
+    with postgresql_engine.begin() as connection:
+        connection.execute(
+            text(
+                "GRANT SELECT ON TABLE invoices, vendors, users, audit_events "
+                "TO ap_employee_user"
+            )
+        )
+        connection.execute(
+            text("GRANT UPDATE ON TABLE invoices TO ap_employee_user")
+        )
+        connection.execute(
+            text("GRANT INSERT ON TABLE audit_events TO ap_employee_user")
+        )
+
+    concurrent_engine = create_engine(
+        TEST_RUNTIME_DATABASE_URL,
+        poolclass=QueuePool,
+        pool_size=2,
+        max_overflow=0,
+        pool_pre_ping=True,
+    )
+    concurrent_factory = sessionmaker(
+        bind=concurrent_engine,
+        expire_on_commit=False,
+        class_=Session,
+    )
+    barrier = Barrier(2)
+
+    def attempt_correction(suffix: str) -> str:
+        with concurrent_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            barrier.wait(timeout=10)
+            try:
+                update_invoice_after_review(
+                    db,
+                    organization_id=pg_tenants.organization_a,
+                    actor_user_id=pg_tenants.user_a,
+                    invoice_id=invoice_id,
+                    vendor_id=pg_tenants.vendor_a,
+                    invoice_number=f"PG-CONCURRENT-{suffix}",
+                    invoice_date=date(2026, 9, 24),
+                    currency="INR",
+                    subtotal=Decimal("100.00"),
+                    tax=Decimal("18.00"),
+                    total=Decimal("118.00"),
+                    reason=f"Concurrent correction {suffix}",
+                    expected_row_version=1,
+                )
+                return "success"
+            except StaleInvoiceVersionError:
+                return "stale"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(attempt_correction, ("A", "B"))
+            )
+        assert sorted(results) == ["stale", "success"]
+
+        with concurrent_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            invoice = db.get(Invoice, invoice_id)
+            versions = list(
+                db.scalars(
+                    select(InvoiceVersion)
+                    .where(InvoiceVersion.invoice_id == invoice_id)
+                    .order_by(InvoiceVersion.version_number)
+                )
+            )
+            assert len(versions) == 2
+            assert invoice.row_version == 2
+            assert invoice.current_version_id == versions[1].id
+            assert versions[1].supersedes_version_id == versions[0].id
+            assert db.scalar(
+                select(func.count()).select_from(InvoiceLineVersion).where(
+                    InvoiceLineVersion.invoice_version_id == versions[0].id
+                )
+            ) == 1
+            assert db.scalar(
+                select(func.count()).select_from(InvoiceLineVersion).where(
+                    InvoiceLineVersion.invoice_version_id == versions[1].id
+                )
+            ) == 1
+
+        with concurrent_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_b)
+            assert list(
+                db.scalars(
+                    select(InvoiceVersion).where(
+                        InvoiceVersion.invoice_id == invoice_id
+                    )
+                )
+            ) == []
+
+        with concurrent_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(InvoiceVersion)
+                    .where(InvoiceVersion.invoice_id == invoice_id)
+                    .values(reason="forbidden history rewrite")
+                )
+                db.flush()
+            db.rollback()
+    finally:
+        concurrent_engine.dispose()
+        with pg_session_factory.begin() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            db.execute(
+                update(Invoice)
+                .where(Invoice.id == invoice_id)
+                .values(current_version_id=None, row_version=1)
+            )
+            db.execute(
+                delete(InvoiceLineVersion).where(
+                    InvoiceLineVersion.invoice_version_id.in_(
+                        select(InvoiceVersion.id).where(
+                            InvoiceVersion.invoice_id == invoice_id
+                        )
+                    )
+                )
+            )
+            db.execute(
+                delete(InvoiceVersion).where(
+                    InvoiceVersion.invoice_id == invoice_id
+                )
+            )
+            db.execute(
+                delete(AuditEvent).where(
+                    AuditEvent.entity_id == invoice_id
+                )
+            )
+            db.execute(delete(Invoice).where(Invoice.id == invoice_id))

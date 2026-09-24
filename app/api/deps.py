@@ -164,6 +164,7 @@ def _raise_material_denial(
     attempted_entity_type: str,
     attempted_entity_id: UUID | None,
     response_detail: str,
+    existing_resource_verified: bool = False,
 ) -> None:
     try:
         persist_material_authorization_denial(
@@ -176,6 +177,7 @@ def _raise_material_denial(
             reason=reason,
             attempted_entity_type=attempted_entity_type,
             attempted_entity_id=attempted_entity_id,
+            existing_resource_verified=existing_resource_verified,
         )
     except DurableAuditWriteError as error:
         raise HTTPException(
@@ -185,6 +187,36 @@ def _raise_material_denial(
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=response_detail,
+    )
+
+
+def raise_material_authorization_denial(
+    *,
+    request_db: Session,
+    audit_db: Session,
+    organization_id: UUID,
+    actor_user_id: UUID,
+    action: str,
+    permissions: tuple[str, ...],
+    reason: str,
+    attempted_entity_type: str,
+    attempted_entity_id: UUID,
+    existing_resource_verified: bool,
+) -> None:
+    """Persist a resource-aware material denial and raise the safe HTTP error."""
+
+    _raise_material_denial(
+        request_db=request_db,
+        audit_db=audit_db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action=action,
+        permissions=permissions,
+        reason=reason,
+        attempted_entity_type=attempted_entity_type,
+        attempted_entity_id=attempted_entity_id,
+        response_detail="Operation is not authorized.",
+        existing_resource_verified=existing_resource_verified,
     )
 
 

@@ -38,41 +38,52 @@ class InvoiceReviewUpdate(BaseModel):
     """
     Explicit human correction submitted while an invoice is under review.
 
-    These values become the stored invoice record only because a human
-    explicitly submitted them. They are never populated automatically
-    from AI extraction.
+    This is a complete authoritative correction command. Nullable fields
+    must still be supplied explicitly; ``null`` means intentional clearing.
+    Values are never populated automatically from AI extraction.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     vendor_id: UUID
     invoice_number: str | None = Field(
-        default=None,
         max_length=128,
     )
-    invoice_date: date | None = None
+    invoice_date: date | None
     currency: str | None = Field(
-        default=None,
         max_length=3,
     )
     subtotal: Decimal | None = Field(
-        default=None,
         max_digits=18,
         decimal_places=2,
     )
     tax: Decimal | None = Field(
-        default=None,
         max_digits=18,
         decimal_places=2,
     )
     total: Decimal | None = Field(
-        default=None,
         max_digits=18,
         decimal_places=2,
     )
+    reason: str = Field(min_length=1, max_length=2000)
 
     @field_validator("currency")
     @classmethod
     def normalize_currency(cls, value: str | None) -> str | None:
-        return value.strip().upper() if value else value
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("Currency cannot be blank.")
+        return normalized
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Correction reason cannot be blank.")
+        return normalized
 
 
 class WorkflowExceptionRequest(BaseModel):

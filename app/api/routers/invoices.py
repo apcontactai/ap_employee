@@ -1,3 +1,4 @@
+import re
 from typing import Annotated
 from uuid import UUID
 
@@ -5,8 +6,10 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Header,
     HTTPException,
     Query,
+    Response,
     UploadFile,
     status,
 )
@@ -18,11 +21,12 @@ from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import InvoiceExtractionService
 from app.api.deps import (
     TenantContext,
+    raise_material_authorization_denial,
     require_material_permissions,
     require_permissions,
 )
 from app.domain.permissions import PermissionCode as P
-from app.db.session import get_db
+from app.db.session import get_audit_db, get_db
 from app.domain.models import InvoiceDocument, InvoiceExtraction
 from app.schemas.invoice import (
     InvoiceCreate,
@@ -36,8 +40,11 @@ from app.schemas.invoice import (
 from app.services.errors import (
     AuthoritativeInvoiceStateError,
     InvalidInvoiceStatusTransition,
+    NoInvoiceCorrectionChangesError,
     ResourceNotFoundError,
+    StaleInvoiceVersionError,
 )
+from app.services.authorization import AuthorizationDeniedError
 from app.services.extraction import extract_invoice_document
 from app.services.invoice import (
     InvoiceReadProjection,
@@ -63,6 +70,33 @@ router = APIRouter(
     prefix="/organizations/{organization_id}/invoices",
     tags=["invoices"],
 )
+
+
+_STRONG_ROW_VERSION_ETAG = re.compile(r'^"([1-9][0-9]*)"$')
+
+
+def _parse_required_if_match(values: list[str] | None) -> int:
+    if not values:
+        raise HTTPException(
+            status_code=428,
+            detail="A strong If-Match invoice row version is required.",
+        )
+    if len(values) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="If-Match must contain exactly one strong row-version tag.",
+        )
+    match = _STRONG_ROW_VERSION_ETAG.fullmatch(values[0].strip())
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="If-Match must contain exactly one strong row-version tag.",
+        )
+    return int(match.group(1))
+
+
+def _set_invoice_etag(response: Response, row_version: int) -> None:
+    response.headers["ETag"] = f'"{row_version}"'
 
 
 def _get_invoice_read_or_conflict(
@@ -92,6 +126,7 @@ def _get_invoice_read_or_conflict(
 def create_invoice_endpoint(
     organization_id: UUID,
     payload: InvoiceCreate,
+    response: Response,
     tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_CREATE))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
@@ -108,11 +143,13 @@ def create_invoice_endpoint(
             tax=payload.tax,
             total=payload.total,
         )
-        return _get_invoice_read_or_conflict(
+        result = _get_invoice_read_or_conflict(
             db,
             organization_id=organization_id,
             invoice_id=invoice.id,
         )
+        _set_invoice_etag(response, result.row_version)
+        return result
     except ResourceNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -342,6 +379,7 @@ def update_invoice_after_review_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     payload: InvoiceReviewUpdate,
+    response: Response,
     tenant: Annotated[
         TenantContext,
         Depends(
@@ -353,12 +391,14 @@ def update_invoice_after_review_endpoint(
             )
         ),
     ],
+    if_match: Annotated[list[str] | None, Header(alias="If-Match")] = None,
     db: Session = Depends(get_db),
+    audit_db: Session = Depends(get_audit_db),
 ) -> InvoiceRead:
     """
     Apply an explicit human correction to an invoice under review.
 
-    This endpoint changes only the stored invoice business record.
+    This endpoint appends one complete authoritative invoice version.
 
     It does not:
     - copy values from AI extraction automatically;
@@ -368,13 +408,10 @@ def update_invoice_after_review_endpoint(
     - perform accounting posting.
     """
 
+    expected_row_version = _parse_required_if_match(if_match)
+
     try:
-        _get_invoice_read_or_conflict(
-            db,
-            organization_id=organization_id,
-            invoice_id=invoice_id,
-        )
-        update_invoice_after_review(
+        result = update_invoice_after_review(
             db,
             organization_id=organization_id,
             actor_user_id=tenant.user_id,
@@ -386,16 +423,46 @@ def update_invoice_after_review_endpoint(
             subtotal=payload.subtotal,
             tax=payload.tax,
             total=payload.total,
+            reason=payload.reason,
+            expected_row_version=expected_row_version,
         )
-        return _get_invoice_read_or_conflict(
-            db,
-            organization_id=organization_id,
-            invoice_id=invoice_id,
-        )
+        _set_invoice_etag(response, result.row_version)
+        return result
 
+    except AuthorizationDeniedError as error:
+        raise_material_authorization_denial(
+            request_db=db,
+            audit_db=audit_db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            action="invoice.correct",
+            permissions=(P.INVOICE_CORRECT,),
+            reason=error.reason.value,
+            attempted_entity_type="invoice",
+            attempted_entity_id=invoice_id,
+            existing_resource_verified=True,
+        )
     except ResourceNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+    except AuthoritativeInvoiceStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except NoInvoiceCorrectionChangesError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except StaleInvoiceVersionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_412_PRECONDITION_FAILED,
             detail=str(error),
         ) from error
 
@@ -795,15 +862,18 @@ def restart_invoice_workflow_endpoint(
 def get_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
+    response: Response,
     _: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_READ))],
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
-        return _get_invoice_read_or_conflict(
+        result = _get_invoice_read_or_conflict(
             db,
             organization_id=organization_id,
             invoice_id=invoice_id,
         )
+        _set_invoice_etag(response, result.row_version)
+        return result
 
     except ResourceNotFoundError as error:
         raise HTTPException(

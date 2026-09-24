@@ -88,6 +88,7 @@ def persist_material_authorization_denial(
     reason: str,
     attempted_entity_type: str,
     attempted_entity_id: UUID | None,
+    existing_resource_verified: bool = False,
 ) -> AuditEvent:
     """Roll back request work, then commit only material denial evidence.
 
@@ -135,14 +136,23 @@ def persist_material_authorization_denial(
         )
 
     attempt_id = uuid4()
+    if existing_resource_verified and attempted_entity_id is None:
+        raise DurableAuditWriteError(
+            "Material authorization evidence is unavailable."
+        )
+
     attempted_target: dict[str, object] = {
         "entity_type": attempted_entity_type,
-        "existing_resource_verified": False,
+        "existing_resource_verified": existing_resource_verified,
     }
     if attempted_entity_id is not None:
         attempted_target.update({
             "entity_id": str(attempted_entity_id),
-            "reference_source": "request_path",
+            "reference_source": (
+                "server_verified_resource"
+                if existing_resource_verified
+                else "request_path"
+            ),
         })
 
     metadata: dict[str, object] = {

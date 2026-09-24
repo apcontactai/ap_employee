@@ -224,14 +224,16 @@ def test_pointerless_invoice_rejects_correction_before_mutation_or_success_audit
     response = api_context.client.patch(
         f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
         f"/invoices/{invoice_id}/review",
-        headers=seeded_tenant.headers_for_one(),
+        headers={**seeded_tenant.headers_for_one(), "If-Match": '"1"'},
         json={
             "vendor_id": str(vendor_id),
             "invoice_number": "MUST-NOT-BE-WRITTEN",
+            "invoice_date": None,
             "currency": "USD",
             "subtotal": "800.00",
             "tax": "144.00",
             "total": "944.00",
+            "reason": "Pointerless invoices cannot be corrected",
         },
     )
 
@@ -472,14 +474,16 @@ def test_successful_vendor_and_correction_events_record_atomic_allowed_evidence(
     corrected = api_context.client.patch(
         f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
         f"/invoices/{invoice_id}/review",
-        headers=seeded_tenant.headers_for_one(),
+        headers={**seeded_tenant.headers_for_one(), "If-Match": '"1"'},
         json={
             "vendor_id": str(vendor_id),
             "invoice_number": "AUTHORIZED-CORRECTION",
+            "invoice_date": None,
             "currency": "INR",
             "subtotal": "100.00",
             "tax": "18.00",
             "total": "118.00",
+            "reason": "Authorized review correction",
         },
     )
 
@@ -506,7 +510,10 @@ def test_successful_vendor_and_correction_events_record_atomic_allowed_evidence(
             "decision": "ALLOWED",
             "required_permissions": [P.INVOICE_CORRECT.value],
         }
-        assert db.get(Invoice, invoice_id).invoice_number == "AUTHORIZED-CORRECTION"
+        invoice = db.get(Invoice, invoice_id)
+        assert invoice.invoice_number == "MATERIAL-001"
+        current_version = db.get(InvoiceVersion, invoice.current_version_id)
+        assert current_version.invoice_number == "AUTHORIZED-CORRECTION"
 
 
 def test_successful_material_action_rolls_back_state_and_events_on_audit_failure(

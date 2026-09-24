@@ -170,6 +170,17 @@ def test_route_permission_and_denial_before_side_effects(
     kwargs = {"params": {"extraction_id": str(uuid4())}}
     if path.endswith("/documents"):
         kwargs["files"] = {"file": ("invoice.pdf", b"untrusted content", "application/pdf")}
+    elif path.endswith("/review"):
+        kwargs["json"] = {
+            "vendor_id": str(vendor),
+            "invoice_number": "REVIEW-001",
+            "invoice_date": None,
+            "currency": "INR",
+            "subtotal": None,
+            "tax": None,
+            "total": None,
+            "reason": "Review needed",
+        }
     else:
         kwargs["json"] = {"vendor_id": str(vendor), "name": "Test vendor", "reason": "Review needed"}
     calls = []
@@ -184,7 +195,10 @@ def test_route_permission_and_denial_before_side_effects(
                     for table in Base.metadata.sorted_tables
                     if include_audit_events or table.name != "audit_events"}
     def request():
-        return api_context.client.request(method, target, headers=seeded_tenant.headers_for_one(), **kwargs)
+        headers = seeded_tenant.headers_for_one()
+        if path.endswith("/review"):
+            headers = {**headers, "If-Match": '"1"'}
+        return api_context.client.request(method, target, headers=headers, **kwargs)
     before_all = snapshot()
     before = snapshot(include_audit_events=False)
     with api_context.session_factory() as db:

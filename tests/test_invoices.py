@@ -51,6 +51,7 @@ def create_invoice(
         json=payload,
     )
     assert response.status_code == 201, response.json()
+    assert response.headers["etag"] == '"1"'
     return UUID(response.json()["id"])
 
 
@@ -254,6 +255,7 @@ def test_invoice_list_and_detail_use_current_version_not_legacy_columns(
 
     assert list_response.status_code == 200
     assert detail_response.status_code == 200
+    assert detail_response.headers["etag"] == '"1"'
     for payload in (list_response.json()[0], detail_response.json()):
         assert payload["vendor_id"] == str(vendor_id)
         assert payload["invoice_number"] == "INV-100"

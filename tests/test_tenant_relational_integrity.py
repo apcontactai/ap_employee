@@ -20,11 +20,14 @@ COMPOSITE_TENANT_CONSTRAINTS = {
     "invoice_line_versions": {
         "fk_invoice_line_versions_version_organization",
     },
-    "invoice_documents": {"fk_invoice_documents_invoice_organization"},
+    "document_links": {
+        "fk_document_links_document_organization",
+        "fk_document_links_invoice_organization",
+    },
     "invoice_validations": {"fk_invoice_validations_invoice_organization"},
     "invoice_extractions": {
         "fk_invoice_extractions_invoice_organization",
-        "fk_invoice_extractions_document_organization",
+        "fk_invoice_extractions_document_link",
     },
     "invoice_reconciliations": {
         "fk_invoice_reconciliations_invoice_organization",

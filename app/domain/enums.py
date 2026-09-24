@@ -38,6 +38,17 @@ class ExtractionStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class DocumentSource(str, Enum):
+    MANUAL_UPLOAD = "MANUAL_UPLOAD"
+    EMAIL = "EMAIL"
+    API_INTEGRATION = "API_INTEGRATION"
+    LEGACY_UNKNOWN = "LEGACY_UNKNOWN"
+
+
+class DocumentSecurityStatus(str, Enum):
+    UNASSESSED = "UNASSESSED"
+
+
 class EmployeeType(str, Enum):
     ACCOUNTS_PAYABLE = "ACCOUNTS_PAYABLE"
 

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import FakeExtractionService
 from app.domain.enums import ExtractionStatus
-from app.domain.models import AuditEvent, InvoiceExtraction, Vendor
+from app.domain.models import AuditEvent, Invoice, InvoiceExtraction, InvoiceVersion, Vendor
 from app.main import app
 from app.services.extraction import extract_invoice_document
 from app.services.invoice import attach_document, create_invoice
@@ -106,6 +106,13 @@ def test_extract_invoice_document_persists_completed_result(
 
         assert saved is not None
         assert saved.status == ExtractionStatus.COMPLETED
+        saved_invoice = db.get(Invoice, invoice.id)
+        assert saved_invoice.current_version_id == invoice.current_version_id
+        assert db.scalar(
+            select(InvoiceVersion.version_number).where(
+                InvoiceVersion.id == saved_invoice.current_version_id
+            )
+        ) == 1
 
         events = list(
             db.scalars(

@@ -11,10 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import allowed_human_authorization_metadata, record_audit_event
-from app.domain.enums import InvoiceStatus
+from app.domain.enums import DocumentSecurityStatus, DocumentSource, InvoiceStatus
 from app.domain.models import (
+    Document,
+    DocumentLink,
     Invoice,
-    InvoiceDocument,
     InvoiceLineVersion,
     InvoiceValidation,
     InvoiceVersion,
@@ -58,6 +59,19 @@ class InvoiceReadProjection:
     status: InvoiceStatus
     created_at: datetime
     updated_at: datetime
+
+
+@dataclass(frozen=True)
+class InvoiceDocumentReadProjection:
+    """Invoice-scoped compatibility view of a stable evidence document."""
+
+    id: UUID
+    organization_id: UUID
+    invoice_id: UUID
+    original_filename: str
+    content_type: str | None
+    size_bytes: int
+    created_at: datetime
 
 
 def create_invoice(
@@ -492,10 +506,11 @@ def attach_document(
     original_filename: str,
     content_type: str | None,
     source: BinaryIO,
-) -> InvoiceDocument:
-    invoice = get_invoice(
+) -> InvoiceDocumentReadProjection:
+    invoice = authorize_invoice_evidence_access(
         db,
         organization_id=organization_id,
+        actor_user_id=actor_user_id,
         invoice_id=invoice_id,
     )
 
@@ -504,24 +519,35 @@ def attach_document(
 
     stored = storage.store(
         organization_id=organization_id,
-        invoice_id=invoice.id,
         document_id=document_id,
-        original_filename=safe_filename,
         source=source,
     )
 
     try:
-        document = InvoiceDocument(
+        document = Document(
             id=document_id,
             organization_id=organization_id,
-            invoice_id=invoice.id,
             original_filename=safe_filename,
             content_type=content_type,
             size_bytes=stored.size_bytes,
             storage_reference=stored.storage_reference,
+            content_sha256=stored.content_sha256,
+            source=DocumentSource.MANUAL_UPLOAD,
+            security_status=DocumentSecurityStatus.UNASSESSED,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=actor_user_id,
         )
 
         db.add(document)
+        db.flush()
+        link = DocumentLink(
+            organization_id=organization_id,
+            document_id=document.id,
+            invoice_id=invoice.id,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=actor_user_id,
+        )
+        db.add(link)
         db.flush()
 
         record_audit_event(
@@ -533,14 +559,18 @@ def attach_document(
             entity_id=document.id,
             metadata={
                 "invoice_id": str(invoice.id),
+                "document_link_id": str(link.id),
                 "size_bytes": document.size_bytes,
+                "content_sha256": document.content_sha256,
+                "source": document.source.value,
+                "security_status": document.security_status.value,
             },
         )
 
+        db.flush()
+        result = _to_invoice_document_projection(document, link)
         db.commit()
-        db.refresh(document)
-
-        return document
+        return result
 
     except Exception:
         db.rollback()
@@ -552,23 +582,108 @@ def get_invoice_document(
     db: Session,
     *,
     organization_id: UUID,
+    actor_user_id: UUID,
     invoice_id: UUID,
     document_id: UUID,
-) -> InvoiceDocument:
-    document = db.scalar(
-        select(InvoiceDocument).where(
-            InvoiceDocument.id == document_id,
-            InvoiceDocument.invoice_id == invoice_id,
-            InvoiceDocument.organization_id == organization_id,
-        )
+) -> InvoiceDocumentReadProjection:
+    authorize_invoice_evidence_access(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        invoice_id=invoice_id,
     )
+    row = db.execute(
+        select(Document, DocumentLink)
+        .join(
+            DocumentLink,
+            (DocumentLink.document_id == Document.id)
+            & (DocumentLink.organization_id == Document.organization_id),
+        )
+        .where(
+            Document.id == document_id,
+            DocumentLink.invoice_id == invoice_id,
+            Document.organization_id == organization_id,
+            DocumentLink.organization_id == organization_id,
+        )
+    ).one_or_none()
 
-    if document is None:
+    if row is None:
         raise ResourceNotFoundError(
             "Invoice document not found in this organization."
         )
 
-    return document
+    document, link = row
+    return _to_invoice_document_projection(document, link)
+
+
+def authorize_invoice_evidence_access(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID,
+    invoice_id: UUID,
+) -> Invoice:
+    """Resolve invoice ownership and enforce any explicit legal-entity scope."""
+
+    invoice = get_invoice(
+        db,
+        organization_id=organization_id,
+        invoice_id=invoice_id,
+    )
+    if invoice.legal_entity_id is not None:
+        require_legal_entity_scope(
+            db,
+            TenantContext(
+                organization_id=organization_id,
+                user_id=actor_user_id,
+            ),
+            invoice.legal_entity_id,
+        )
+    return invoice
+
+
+def get_latest_invoice_document(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_id: UUID,
+) -> tuple[Document, DocumentLink]:
+    row = db.execute(
+        select(Document, DocumentLink)
+        .join(
+            DocumentLink,
+            (DocumentLink.document_id == Document.id)
+            & (DocumentLink.organization_id == Document.organization_id),
+        )
+        .where(
+            DocumentLink.invoice_id == invoice_id,
+            Document.organization_id == organization_id,
+            DocumentLink.organization_id == organization_id,
+        )
+        .order_by(DocumentLink.created_at.desc(), DocumentLink.id.desc())
+        .limit(1)
+    ).one_or_none()
+
+    if row is None:
+        raise ResourceNotFoundError(
+            "No invoice document is attached to this invoice."
+        )
+    return row
+
+
+def _to_invoice_document_projection(
+    document: Document,
+    link: DocumentLink,
+) -> InvoiceDocumentReadProjection:
+    return InvoiceDocumentReadProjection(
+        id=document.id,
+        organization_id=document.organization_id,
+        invoice_id=link.invoice_id,
+        original_filename=document.original_filename,
+        content_type=document.content_type,
+        size_bytes=document.size_bytes,
+        created_at=document.created_at,
+    )
 
 
 def validate_and_persist_invoice(

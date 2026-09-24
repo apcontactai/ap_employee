@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from app.ai.extraction import InvoiceExtractionRequest, InvoiceExtractionService
 from app.audit.service import record_audit_event
 from app.domain.enums import ExtractionStatus, InvoiceStatus
-from app.domain.models import Invoice, InvoiceDocument, InvoiceExtraction
+from app.domain.models import Document, DocumentLink, InvoiceExtraction
 from app.services.errors import InvalidInvoiceStatusTransition, ResourceNotFoundError
+from app.services.invoice import authorize_invoice_evidence_access
 from app.services.workflow import InvoiceWorkflowService
 from app.storage.base import DocumentStorage
 from app.validation.extraction import validate_extraction_candidate
@@ -34,11 +35,25 @@ async def extract_invoice_document(
     accounting fields, vendor records, approvals, or payments.
     """
 
+    invoice = authorize_invoice_evidence_access(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        invoice_id=invoice_id,
+    )
+
     document = db.scalar(
-        select(InvoiceDocument).where(
-            InvoiceDocument.id == document_id,
-            InvoiceDocument.invoice_id == invoice_id,
-            InvoiceDocument.organization_id == organization_id,
+        select(Document)
+        .join(
+            DocumentLink,
+            (DocumentLink.document_id == Document.id)
+            & (DocumentLink.organization_id == Document.organization_id),
+        )
+        .where(
+            Document.id == document_id,
+            DocumentLink.invoice_id == invoice_id,
+            Document.organization_id == organization_id,
+            DocumentLink.organization_id == organization_id,
         )
     )
 
@@ -46,15 +61,6 @@ async def extract_invoice_document(
         raise ResourceNotFoundError(
             "Invoice document not found in this organization."
         )
-
-    invoice = db.scalar(
-        select(Invoice).where(
-            Invoice.id == invoice_id,
-            Invoice.organization_id == organization_id,
-        )
-    )
-    if invoice is None:
-        raise ResourceNotFoundError("Invoice not found in this organization.")
 
     if invoice.status in {InvoiceStatus.RECEIVED, InvoiceStatus.NEEDS_REVIEW}:
         InvoiceWorkflowService(db).process(
@@ -97,8 +103,11 @@ async def extract_invoice_document(
     db.refresh(extraction)
 
     try:
-        with storage.open_document(document.storage_reference) as document_file:
-            content = document_file.read()
+        content = storage.read_verified(
+            document.storage_reference,
+            expected_size_bytes=document.size_bytes,
+            expected_sha256=document.content_sha256,
+        )
 
         if not content:
             raise ValueError("Invoice document is empty.")

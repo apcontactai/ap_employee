@@ -9,6 +9,7 @@ from uuid import UUID
 class StoredDocument:
     storage_reference: str
     size_bytes: int
+    content_sha256: str
 
 
 class DocumentStorage(Protocol):
@@ -18,9 +19,7 @@ class DocumentStorage(Protocol):
         self,
         *,
         organization_id: UUID,
-        invoice_id: UUID,
         document_id: UUID,
-        original_filename: str,
         source: BinaryIO,
     ) -> StoredDocument: ...
 
@@ -30,3 +29,11 @@ class DocumentStorage(Protocol):
     def open_document(self, storage_reference: str) -> BinaryIO:
         """Retrieve the document content only through the storage abstraction."""
 
+    def read_verified(
+        self,
+        storage_reference: str,
+        *,
+        expected_size_bytes: int,
+        expected_sha256: str | None,
+    ) -> bytes:
+        """Read bytes after checking all available durable integrity metadata."""

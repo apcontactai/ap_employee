@@ -9,6 +9,8 @@ from sqlalchemy import func, select
 
 from app.domain.enums import (
     ActionStatus,
+    DocumentSecurityStatus,
+    DocumentSource,
     EmployeeStatus,
     EmployeeType,
     ExtractionStatus,
@@ -20,10 +22,11 @@ from app.domain.models import (
     APTask,
     APWorkItem,
     AuditEvent,
+    Document,
+    DocumentLink,
     Employee,
     EmployeeAction,
     Invoice,
-    InvoiceDocument,
     InvoiceExtraction,
     InvoiceReconciliation,
     InvoiceValidation,
@@ -227,15 +230,24 @@ def test_reconciliation_uses_current_version_facts_and_vendor(
         )
         legacy_vendor = _create_vendor(db, seeded_tenant, "Legacy vendor")
 
-        document = InvoiceDocument(
+        document = Document(
             organization_id=seeded_tenant.organization_one_id,
-            invoice_id=invoice.id,
             original_filename="reconciliation.pdf",
             content_type="application/pdf",
             size_bytes=1,
             storage_reference=f"test/{uuid4()}",
+            source=DocumentSource.LEGACY_UNKNOWN,
+            security_status=DocumentSecurityStatus.UNASSESSED,
         )
         db.add(document)
+        db.flush()
+        db.add(
+            DocumentLink(
+                organization_id=seeded_tenant.organization_one_id,
+                document_id=document.id,
+                invoice_id=invoice.id,
+            )
+        )
         db.flush()
         extraction = InvoiceExtraction(
             organization_id=seeded_tenant.organization_one_id,

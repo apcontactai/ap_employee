@@ -27,7 +27,7 @@ from app.api.deps import (
 )
 from app.domain.permissions import PermissionCode as P
 from app.db.session import get_audit_db, get_db
-from app.domain.models import InvoiceDocument, InvoiceExtraction
+from app.domain.models import InvoiceExtraction
 from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceDocumentRead,
@@ -49,9 +49,10 @@ from app.services.extraction import extract_invoice_document
 from app.services.invoice import (
     InvoiceReadProjection,
     attach_document,
+    authorize_invoice_evidence_access,
     create_invoice,
-    get_invoice,
     get_invoice_document,
+    get_latest_invoice_document,
     get_invoice_read,
     list_invoices,
     update_invoice_after_review,
@@ -210,6 +211,12 @@ def attach_document_endpoint(
             content_type=file.content_type,
             source=file.file,
         )
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
     except ResourceNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -232,16 +239,23 @@ def get_invoice_document_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
     document_id: UUID,
-    _: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
     db: Session = Depends(get_db),
 ) -> InvoiceDocumentRead:
     try:
         return get_invoice_document(
             db,
             organization_id=organization_id,
+            actor_user_id=tenant.user_id,
             invoice_id=invoice_id,
             document_id=document_id,
         )
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
     except ResourceNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -287,6 +301,12 @@ async def extract_invoice_document_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         ) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
 
 
 @router.get(
@@ -296,13 +316,14 @@ async def extract_invoice_document_endpoint(
 def get_latest_invoice_extraction_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    _: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
     db: Session = Depends(get_db),
 ) -> InvoiceExtractionRead:
     try:
-        get_invoice(
+        authorize_invoice_evidence_access(
             db,
             organization_id=organization_id,
+            actor_user_id=tenant.user_id,
             invoice_id=invoice_id,
         )
 
@@ -329,6 +350,12 @@ def get_latest_invoice_extraction_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(error),
+        ) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
         ) from error
 
 
@@ -583,26 +610,22 @@ async def process_invoice_workflow_endpoint(
     """
 
     try:
+        authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
         _get_invoice_read_or_conflict(
             db,
             organization_id=organization_id,
             invoice_id=invoice_id,
         )
-        document = db.scalar(
-            select(InvoiceDocument)
-            .where(
-                InvoiceDocument.invoice_id == invoice_id,
-                InvoiceDocument.organization_id == organization_id,
-            )
-            .order_by(
-                InvoiceDocument.created_at.desc()
-            )
+        document, _document_link = get_latest_invoice_document(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
-
-        if document is None:
-            raise ResourceNotFoundError(
-                "No invoice document is attached to this invoice."
-            )
 
         await extract_invoice_document(
             db,
@@ -630,6 +653,13 @@ async def process_invoice_workflow_endpoint(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
+        ) from error
+
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
         ) from error
 
 

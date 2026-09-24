@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID
@@ -8,6 +9,10 @@ from app.storage.base import StoredDocument
 
 
 class DocumentTooLargeError(ValueError):
+    pass
+
+
+class DocumentIntegrityError(ValueError):
     pass
 
 
@@ -22,29 +27,37 @@ class LocalFilesystemDocumentStorage:
         self,
         *,
         organization_id: UUID,
-        invoice_id: UUID,
         document_id: UUID,
-        original_filename: str,
         source: BinaryIO,
     ) -> StoredDocument:
-        extension = self._safe_extension(original_filename)
-        reference = f"{organization_id}/{invoice_id}/{document_id}{extension}"
+        # The reference is generated only from server-owned identifiers. User
+        # filenames and paths never influence the storage location.
+        reference = f"{organization_id}/{document_id}"
         target = self._path_for_reference(reference)
         target.parent.mkdir(parents=True, exist_ok=True)
 
         bytes_written = 0
+        digest = sha256()
+        created = False
         try:
             with target.open("xb") as destination:
+                created = True
                 while chunk := source.read(64 * 1024):
                     bytes_written += len(chunk)
                     if bytes_written > self.max_size_bytes:
                         raise DocumentTooLargeError("Document exceeds the configured maximum size")
+                    digest.update(chunk)
                     destination.write(chunk)
         except Exception:
-            target.unlink(missing_ok=True)
+            if created:
+                target.unlink(missing_ok=True)
             raise
 
-        return StoredDocument(storage_reference=reference, size_bytes=bytes_written)
+        return StoredDocument(
+            storage_reference=reference,
+            size_bytes=bytes_written,
+            content_sha256=digest.hexdigest(),
+        )
 
     def delete(self, storage_reference: str) -> None:
         self._path_for_reference(storage_reference).unlink(missing_ok=True)
@@ -55,6 +68,25 @@ class LocalFilesystemDocumentStorage:
             raise FileNotFoundError(f"Document not found at {storage_reference}")
         return path.open("rb")
 
+    def read_verified(
+        self,
+        storage_reference: str,
+        *,
+        expected_size_bytes: int,
+        expected_sha256: str | None,
+    ) -> bytes:
+        try:
+            with self.open_document(storage_reference) as document_file:
+                content = document_file.read()
+        except FileNotFoundError as error:
+            raise DocumentIntegrityError("Stored document is unavailable.") from error
+
+        if len(content) != expected_size_bytes:
+            raise DocumentIntegrityError("Stored document size does not match evidence metadata.")
+        if expected_sha256 is not None and sha256(content).hexdigest() != expected_sha256:
+            raise DocumentIntegrityError("Stored document hash does not match evidence metadata.")
+        return content
+
     def _path_for_reference(self, storage_reference: str) -> Path:
         target = (self.root / storage_reference).resolve()
         try:
@@ -62,11 +94,3 @@ class LocalFilesystemDocumentStorage:
         except ValueError as error:
             raise ValueError("Invalid document storage reference") from error
         return target
-
-    @staticmethod
-    def _safe_extension(original_filename: str) -> str:
-        extension = Path(original_filename).suffix.lower()
-        if extension and extension[1:].isalnum() and len(extension) <= 11:
-            return extension
-        return ""
-

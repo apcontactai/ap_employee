@@ -27,6 +27,8 @@ from sqlalchemy.types import Uuid
 from app.db.base import Base
 from app.domain.enums import (
     ActionStatus,
+    DocumentSecurityStatus,
+    DocumentSource,
     EmployeeStatus,
     EmployeeType,
     ExceptionSeverity,
@@ -82,7 +84,10 @@ class Organization(TimestampMixin, Base):
     invoices: Mapped[list[Invoice]] = relationship(
         back_populates="organization"
     )
-    documents: Mapped[list[InvoiceDocument]] = relationship(
+    documents: Mapped[list[Document]] = relationship(
+        back_populates="organization"
+    )
+    document_links: Mapped[list[DocumentLink]] = relationship(
         back_populates="organization"
     )
     validations: Mapped[list[InvoiceValidation]] = relationship(
@@ -563,7 +568,7 @@ class Invoice(TimestampMixin, Base):
         back_populates="invoices",
         viewonly=True,
     )
-    documents: Mapped[list[InvoiceDocument]] = relationship(
+    document_links: Mapped[list[DocumentLink]] = relationship(
         back_populates="invoice",
         viewonly=True,
     )
@@ -831,8 +836,10 @@ class InvoiceLineVersion(Base):
     )
 
 
-class InvoiceDocument(TimestampMixin, Base):
-    __tablename__ = "invoice_documents"
+class Document(TimestampMixin, Base):
+    """Immutable tenant-owned identity for exact source-evidence bytes."""
+
+    __tablename__ = "documents"
 
     id: Mapped[UUID] = mapped_column(
         Uuid,
@@ -842,11 +849,6 @@ class InvoiceDocument(TimestampMixin, Base):
     organization_id: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey("organizations.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    invoice_id: Mapped[UUID] = mapped_column(
-        Uuid,
         nullable=False,
         index=True,
     )
@@ -866,15 +868,37 @@ class InvoiceDocument(TimestampMixin, Base):
         nullable=False,
         unique=True,
     )
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
+    source: Mapped[DocumentSource] = mapped_column(
+        Enum(
+            DocumentSource,
+            name="document_source",
+            native_enum=False,
+            create_constraint=False,
+            length=32,
+        ),
+        nullable=False,
+    )
+    security_status: Mapped[DocumentSecurityStatus] = mapped_column(
+        Enum(
+            DocumentSecurityStatus,
+            name="document_security_status",
+            native_enum=False,
+            create_constraint=False,
+            length=32,
+        ),
+        nullable=False,
+    )
+    created_by_actor_type: Mapped[str | None] = mapped_column(String(32))
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+    )
 
     organization: Mapped[Organization] = relationship(
         back_populates="documents"
     )
-    invoice: Mapped[Invoice] = relationship(
-        back_populates="documents",
-        viewonly=True,
-    )
-    extractions: Mapped[list[InvoiceExtraction]] = relationship(
+    links: Mapped[list[DocumentLink]] = relationship(
         back_populates="document",
         viewonly=True,
     )
@@ -883,18 +907,133 @@ class InvoiceDocument(TimestampMixin, Base):
         UniqueConstraint(
             "id",
             "organization_id",
-            name="uq_invoice_documents_id_organization",
+            name="uq_documents_id_organization",
+        ),
+        CheckConstraint("size_bytes >= 0", name="ck_documents_size_nonnegative"),
+        CheckConstraint(
+            "length(trim(original_filename)) > 0",
+            name="ck_documents_filename_nonempty",
+        ),
+        CheckConstraint(
+            "length(trim(storage_reference)) > 0",
+            name="ck_documents_storage_reference_nonempty",
+        ),
+        CheckConstraint(
+            "content_sha256 IS NULL OR "
+            "(length(content_sha256) = 64 AND content_sha256 = lower(content_sha256))",
+            name="ck_documents_sha256_length_lowercase",
+        ),
+        CheckConstraint(
+            "content_sha256 IS NULL OR content_sha256 ~ '^[0-9a-f]{64}$'",
+            name="ck_documents_sha256_hex",
+        ).ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            "source IN ('MANUAL_UPLOAD', 'EMAIL', 'API_INTEGRATION', "
+            "'LEGACY_UNKNOWN')",
+            name="ck_documents_source",
+        ),
+        CheckConstraint(
+            "source = 'LEGACY_UNKNOWN' OR content_sha256 IS NOT NULL",
+            name="ck_documents_nonlegacy_hash",
+        ),
+        CheckConstraint(
+            "security_status = 'UNASSESSED'",
+            name="ck_documents_security_status",
+        ),
+        CheckConstraint(
+            "created_by_actor_type IS NULL OR created_by_actor_type IN "
+            "('HUMAN', 'DETERMINISTIC_ENGINE', 'INTEGRATION', 'SYSTEM')",
+            name="ck_documents_actor_type",
+        ),
+        CheckConstraint(
+            "(created_by_actor_type = 'HUMAN' AND created_by_user_id IS NOT NULL) "
+            "OR (created_by_actor_type IS DISTINCT FROM 'HUMAN' "
+            "AND created_by_user_id IS NULL)",
+            name="ck_documents_actor_user",
+        ),
+        Index(
+            "ix_documents_organization_sha256",
+            "organization_id",
+            "content_sha256",
+        ),
+    )
+
+
+class DocumentLink(Base):
+    """Append-only tenant-safe association between evidence and an invoice."""
+
+    __tablename__ = "document_links"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    document_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    invoice_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    created_by_actor_type: Mapped[str | None] = mapped_column(String(32))
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="document_links"
+    )
+    document: Mapped[Document] = relationship(back_populates="links", viewonly=True)
+    invoice: Mapped[Invoice] = relationship(
+        back_populates="document_links",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "organization_id", name="uq_document_links_id_organization"
+        ),
+        UniqueConstraint(
+            "document_id",
+            "invoice_id",
+            "organization_id",
+            name="uq_document_links_document_invoice_organization",
+        ),
+        ForeignKeyConstraint(
+            ["document_id", "organization_id"],
+            ["documents.id", "documents.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_document_links_document_organization",
         ),
         ForeignKeyConstraint(
             ["invoice_id", "organization_id"],
             ["invoices.id", "invoices.organization_id"],
             ondelete="RESTRICT",
-            name="fk_invoice_documents_invoice_organization",
+            name="fk_document_links_invoice_organization",
+        ),
+        CheckConstraint(
+            "created_by_actor_type IS NULL OR created_by_actor_type IN "
+            "('HUMAN', 'DETERMINISTIC_ENGINE', 'INTEGRATION', 'SYSTEM')",
+            name="ck_document_links_actor_type",
+        ),
+        CheckConstraint(
+            "(created_by_actor_type = 'HUMAN' AND created_by_user_id IS NOT NULL) "
+            "OR (created_by_actor_type IS DISTINCT FROM 'HUMAN' "
+            "AND created_by_user_id IS NULL)",
+            name="ck_document_links_actor_user",
         ),
         Index(
-            "ix_invoice_documents_org_invoice",
+            "ix_document_links_organization_invoice",
             "organization_id",
             "invoice_id",
+        ),
+        Index(
+            "ix_document_links_organization_document",
+            "organization_id",
+            "document_id",
         ),
     )
 
@@ -1073,8 +1212,7 @@ class InvoiceExtraction(TimestampMixin, Base):
         back_populates="extractions",
         viewonly=True,
     )
-    document: Mapped[InvoiceDocument] = relationship(
-        back_populates="extractions",
+    document_link: Mapped[DocumentLink] = relationship(
         viewonly=True,
     )
 
@@ -1091,10 +1229,14 @@ class InvoiceExtraction(TimestampMixin, Base):
             name="fk_invoice_extractions_invoice_organization",
         ),
         ForeignKeyConstraint(
-            ["document_id", "organization_id"],
-            ["invoice_documents.id", "invoice_documents.organization_id"],
+            ["document_id", "invoice_id", "organization_id"],
+            [
+                "document_links.document_id",
+                "document_links.invoice_id",
+                "document_links.organization_id",
+            ],
             ondelete="RESTRICT",
-            name="fk_invoice_extractions_document_organization",
+            name="fk_invoice_extractions_document_link",
         ),
     )
 

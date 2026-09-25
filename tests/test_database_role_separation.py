@@ -89,6 +89,8 @@ def test_manual_role_template_preserves_least_privilege_boundary():
     assert "invoice_line_versions" in template
     assert "documents" in template
     assert "document_links" in template
+    assert "extraction_fields" in template
+    assert "evidence_anchors" in template
     assert "OWNER TO ap_employee_migration" in template
     assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in template
     assert "REVOKE ALL PRIVILEGES ON SCHEMA public FROM ap_employee_user" in template
@@ -111,3 +113,5 @@ def test_manual_role_template_preserves_least_privilege_boundary():
     assert "invoice_line_versions" not in update_section
     assert "documents" not in update_section
     assert "document_links" not in update_section
+    assert "extraction_fields" not in update_section
+    assert "evidence_anchors" not in update_section

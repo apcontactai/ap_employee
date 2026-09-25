@@ -29,6 +29,12 @@ COMPOSITE_TENANT_CONSTRAINTS = {
         "fk_invoice_extractions_invoice_organization",
         "fk_invoice_extractions_document_link",
     },
+    "extraction_fields": {
+        "fk_extraction_fields_attempt_organization",
+    },
+    "evidence_anchors": {
+        "fk_evidence_anchors_field_organization",
+    },
     "invoice_reconciliations": {
         "fk_invoice_reconciliations_invoice_organization",
         "fk_invoice_reconciliations_extraction_organization",

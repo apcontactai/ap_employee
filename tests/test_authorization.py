@@ -131,6 +131,8 @@ ROUTES = [
     ("POST", "/invoices/{invoice}/documents", [P.DOCUMENT_UPLOAD], 404),
     ("GET", "/invoices/{invoice}/documents/{document}", [P.DOCUMENT_READ], 404),
     ("GET", "/invoices/{invoice}/extraction", [P.DOCUMENT_READ], 404),
+    ("GET", "/invoices/{invoice}/extractions", [P.DOCUMENT_READ], 404),
+    ("GET", "/invoices/{invoice}/extractions/{extraction}", [P.DOCUMENT_READ], 404),
     ("POST", "/invoices/{invoice}/documents/{document}/extract", [P.INVOICE_PROCESS, P.DOCUMENT_READ], 404),
     ("POST", "/invoices/{invoice}/workflow/process", [P.INVOICE_PROCESS, P.DOCUMENT_READ], 404),
     ("POST", "/invoices/{invoice}/validate", [P.INVOICE_PROCESS], 404),
@@ -166,7 +168,11 @@ def test_route_permission_and_denial_before_side_effects(
 ):
     vendor, invoice, document = uuid4(), uuid4(), uuid4()
     target = f"/api/v1/organizations/{seeded_tenant.organization_one_id}" + path.format(
-        vendor=vendor, invoice=invoice, document=document)
+        vendor=vendor,
+        invoice=invoice,
+        document=document,
+        extraction=uuid4(),
+    )
     kwargs = {"params": {"extraction_id": str(uuid4())}}
     if path.endswith("/documents"):
         kwargs["files"] = {"file": ("invoice.pdf", b"untrusted content", "application/pdf")}

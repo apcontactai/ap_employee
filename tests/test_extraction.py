@@ -10,7 +10,15 @@ from sqlalchemy import select
 from app.ai.dependencies import get_extraction_service
 from app.ai.extraction import FakeExtractionService
 from app.domain.enums import ExtractionStatus
-from app.domain.models import AuditEvent, Invoice, InvoiceExtraction, InvoiceVersion, Vendor
+from app.domain.models import (
+    AuditEvent,
+    EvidenceAnchor,
+    ExtractionField,
+    Invoice,
+    InvoiceExtraction,
+    InvoiceVersion,
+    Vendor,
+)
 from app.main import app
 from app.services.extraction import extract_invoice_document
 from app.services.invoice import attach_document, create_invoice
@@ -97,6 +105,12 @@ def test_extract_invoice_document_persists_completed_result(
         assert extraction.started_at is not None
         assert extraction.completed_at is not None
         assert extraction.error_message is None
+        assert extraction.record_origin.value == "LIVE_EXTRACTION"
+        assert extraction.requested_by_actor_type == "HUMAN"
+        assert extraction.requested_by_user_id == seeded_tenant.user_one_id
+        assert extraction.extractor_version == "invoice-header-v1"
+        assert extraction.input_integrity_status.value == "HASH_VERIFIED"
+        assert len(extraction.fields) == 7
 
         saved = db.scalar(
             select(InvoiceExtraction).where(
@@ -106,6 +120,18 @@ def test_extract_invoice_document_persists_completed_result(
 
         assert saved is not None
         assert saved.status == ExtractionStatus.COMPLETED
+        assert len(saved.fields) == 7
+        assert db.scalar(
+            select(ExtractionField).where(
+                ExtractionField.extraction_id == extraction.id,
+                ExtractionField.field_name == "currency",
+            )
+        ).normalized_value_json == "INR"
+        assert db.scalars(
+            select(EvidenceAnchor).join(ExtractionField).where(
+                ExtractionField.extraction_id == extraction.id
+            )
+        ).all() == []
         saved_invoice = db.get(Invoice, invoice.id)
         assert saved_invoice.current_version_id == invoice.current_version_id
         assert db.scalar(
@@ -166,10 +192,14 @@ def test_extract_invoice_document_persists_failed_result(
         )
 
         assert extraction.status == ExtractionStatus.FAILED
-        assert extraction.error_message == "Test extraction provider failure"
+        assert extraction.error_message == (
+            "Extraction provider could not complete the request."
+        )
         assert extraction.started_at is not None
         assert extraction.completed_at is not None
         assert extraction.extracted_data is None
+        assert extraction.failure_stage.value == "PROVIDER"
+        assert extraction.failure_code == "provider_invocation_failed"
 
         events = list(
             db.scalars(
@@ -286,7 +316,9 @@ def test_extraction_api_returns_failed_result_when_provider_fails(
 
     assert payload["status"] == "FAILED"
     assert payload["provider"] == "failing"
-    assert payload["error_message"] == "Test extraction provider failure"
+    assert payload["error_message"] == (
+        "Extraction provider could not complete the request."
+    )
     assert payload["extracted_data"] is None
 
     session = api_context.session_factory()

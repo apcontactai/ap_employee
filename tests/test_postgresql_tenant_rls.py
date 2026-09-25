@@ -61,6 +61,8 @@ PROTECTED_TABLES = {
     "document_links",
     "invoice_validations",
     "invoice_extractions",
+    "extraction_fields",
+    "evidence_anchors",
     "invoice_reconciliations",
     "employees",
     "ap_work_items",

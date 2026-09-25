@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -13,6 +13,9 @@ from app.domain.enums import (
     DocumentSource,
     EmployeeStatus,
     EmployeeType,
+    ExtractionFieldValueState,
+    ExtractionInputIntegrityStatus,
+    ExtractionRecordOrigin,
     ExtractionStatus,
     InvoiceStatus,
     WorkItemStatus,
@@ -26,6 +29,7 @@ from app.domain.models import (
     DocumentLink,
     Employee,
     EmployeeAction,
+    ExtractionField,
     Invoice,
     InvoiceExtraction,
     InvoiceReconciliation,
@@ -254,17 +258,44 @@ def test_reconciliation_uses_current_version_facts_and_vendor(
             invoice_id=invoice.id,
             document_id=document.id,
             status=ExtractionStatus.COMPLETED,
-            extracted_data={
-                "vendor_name": vendor.name,
-                "invoice_number": "AUTHORITATIVE-RECON",
-                "invoice_date": "2026-09-20",
-                "currency": "INR",
-                "subtotal": "100.00",
-                "tax": "18.00",
-                "total": "118.00",
+            provider="test",
+            record_origin=ExtractionRecordOrigin.LIVE_EXTRACTION,
+            requested_by_actor_type="HUMAN",
+            requested_by_user_id=seeded_tenant.user_one_id,
+            extractor_version="test-v1",
+            input_integrity_status=ExtractionInputIntegrityStatus.HASH_VERIFIED,
+            validation_result_json={
+                "is_valid": True,
+                "passed_checks": [],
+                "failed_checks": [],
+                "warnings": [],
             },
+            started_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(timezone.utc),
         )
         db.add(extraction)
+        db.flush()
+        candidate = {
+            "vendor_name": vendor.name,
+            "invoice_number": "AUTHORITATIVE-RECON",
+            "invoice_date": "2026-09-20",
+            "currency": "INR",
+            "subtotal": "100.00",
+            "tax": "18.00",
+            "total": "118.00",
+        }
+        db.add_all(
+            [
+                ExtractionField(
+                    organization_id=seeded_tenant.organization_one_id,
+                    extraction_id=extraction.id,
+                    field_name=name,
+                    value_state=ExtractionFieldValueState.PRESENT,
+                    normalized_value_json=value,
+                )
+                for name, value in candidate.items()
+            ]
+        )
 
         invoice.vendor_id = legacy_vendor.id
         invoice.invoice_number = "STALE-RECON"

@@ -197,7 +197,7 @@ def test_extraction_workflow_persists_validation_result(
         )
 
         assert saved is not None
-        assert saved.metadata_json is not None
-        assert saved.metadata_json["validation"]["is_valid"] is True
+        assert saved.validation_result_json is not None
+        assert saved.validation_result_json["is_valid"] is True
     finally:
         db.close()

@@ -4,7 +4,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.domain.enums import ExtractionStatus, InvoiceStatus
+from app.domain.enums import (
+    ExtractionFailureStage,
+    ExtractionFieldValueState,
+    ExtractionInputIntegrityStatus,
+    ExtractionRecordOrigin,
+    ExtractionStatus,
+    InvoiceStatus,
+)
 
 
 class InvoiceCreate(BaseModel):
@@ -148,6 +155,31 @@ class InvoiceValidationRead(BaseModel):
     performed_at: datetime
 
 
+class EvidenceAnchorRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    anchor_position: int
+    page_number: int | None
+    source_text: str | None
+    location_schema: str | None
+    location: dict[str, object] | None
+    created_at: datetime
+
+
+class ExtractionFieldRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    field_name: str
+    value_state: ExtractionFieldValueState
+    raw_value: object | None
+    normalized_value: object | None
+    confidence: Decimal | None
+    evidence: tuple[EvidenceAnchorRead, ...]
+    created_at: datetime
+
+
 class InvoiceExtractionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -158,9 +190,17 @@ class InvoiceExtractionRead(BaseModel):
     status: ExtractionStatus
     provider: str | None
     model_name: str | None
+    record_origin: ExtractionRecordOrigin
+    requested_by_actor_type: str | None
+    requested_by_user_id: UUID | None
+    extractor_version: str | None
+    input_integrity_status: ExtractionInputIntegrityStatus
+    failure_stage: ExtractionFailureStage | None
+    failure_code: str | None
     extracted_data: dict[str, object] | None
     error_message: str | None
     metadata_json: dict[str, object] | None
+    fields: tuple[ExtractionFieldRead, ...]
     started_at: datetime | None
     completed_at: datetime | None
     created_at: datetime

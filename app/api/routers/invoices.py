@@ -14,7 +14,6 @@ from fastapi import (
     status,
 )
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.dependencies import get_extraction_service
@@ -27,7 +26,6 @@ from app.api.deps import (
 )
 from app.domain.permissions import PermissionCode as P
 from app.db.session import get_audit_db, get_db
-from app.domain.models import InvoiceExtraction
 from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceDocumentRead,
@@ -46,6 +44,12 @@ from app.services.errors import (
 )
 from app.services.authorization import AuthorizationDeniedError
 from app.services.extraction import extract_invoice_document
+from app.services.extraction_history import (
+    get_extraction_attempt,
+    get_latest_extraction_attempt,
+    list_extraction_attempts,
+    to_extraction_projection,
+)
 from app.services.invoice import (
     InvoiceReadProjection,
     attach_document,
@@ -327,16 +331,10 @@ def get_latest_invoice_extraction_endpoint(
             invoice_id=invoice_id,
         )
 
-        extraction = db.scalar(
-            select(InvoiceExtraction)
-            .where(
-                InvoiceExtraction.invoice_id == invoice_id,
-                InvoiceExtraction.organization_id == organization_id,
-            )
-            .order_by(
-                InvoiceExtraction.created_at.desc(),
-                InvoiceExtraction.id.desc(),
-            )
+        extraction = get_latest_extraction_attempt(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
 
         if extraction is None:
@@ -344,8 +342,87 @@ def get_latest_invoice_extraction_endpoint(
                 "No extraction exists for this invoice."
             )
 
-        return extraction
+        return to_extraction_projection(extraction)
 
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
+
+
+@router.get(
+    "/{invoice_id}/extractions",
+    response_model=list[InvoiceExtractionRead],
+)
+def list_invoice_extractions_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
+    db: Session = Depends(get_db),
+    limit: int = Query(default=100, ge=1, le=100),
+) -> list[InvoiceExtractionRead]:
+    try:
+        authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        return [
+            to_extraction_projection(attempt)
+            for attempt in list_extraction_attempts(
+                db,
+                organization_id=organization_id,
+                invoice_id=invoice_id,
+                limit=limit,
+            )
+        ]
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
+
+
+@router.get(
+    "/{invoice_id}/extractions/{extraction_id}",
+    response_model=InvoiceExtractionRead,
+)
+def get_invoice_extraction_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    extraction_id: UUID,
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.DOCUMENT_READ))],
+    db: Session = Depends(get_db),
+) -> InvoiceExtractionRead:
+    try:
+        authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        return to_extraction_projection(
+            get_extraction_attempt(
+                db,
+                organization_id=organization_id,
+                invoice_id=invoice_id,
+                extraction_id=extraction_id,
+            )
+        )
     except ResourceNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

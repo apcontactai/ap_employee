@@ -38,6 +38,34 @@ class ExtractionStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class ExtractionRecordOrigin(str, Enum):
+    LEGACY_MIGRATED = "LEGACY_MIGRATED"
+    LIVE_EXTRACTION = "LIVE_EXTRACTION"
+
+
+class ExtractionInputIntegrityStatus(str, Enum):
+    NOT_RECORDED = "NOT_RECORDED"
+    HASH_VERIFIED = "HASH_VERIFIED"
+    LEGACY_SIZE_VERIFIED = "LEGACY_SIZE_VERIFIED"
+    FAILED = "FAILED"
+    LEGACY_UNKNOWN = "LEGACY_UNKNOWN"
+
+
+class ExtractionFailureStage(str, Enum):
+    DOCUMENT_READ = "DOCUMENT_READ"
+    DOCUMENT_VALIDATION = "DOCUMENT_VALIDATION"
+    PROVIDER = "PROVIDER"
+    PROVIDER_RESULT = "PROVIDER_RESULT"
+    NORMALIZATION = "NORMALIZATION"
+    LEGACY_UNKNOWN = "LEGACY_UNKNOWN"
+
+
+class ExtractionFieldValueState(str, Enum):
+    PRESENT = "PRESENT"
+    NOT_OBSERVED = "NOT_OBSERVED"
+    LEGACY_UNKNOWN = "LEGACY_UNKNOWN"
+
+
 class DocumentSource(str, Enum):
     MANUAL_UPLOAD = "MANUAL_UPLOAD"
     EMAIL = "EMAIL"

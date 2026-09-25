@@ -18,9 +18,11 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    desc,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -31,6 +33,10 @@ from app.domain.enums import (
     DocumentSource,
     EmployeeStatus,
     EmployeeType,
+    ExtractionFailureStage,
+    ExtractionFieldValueState,
+    ExtractionInputIntegrityStatus,
+    ExtractionRecordOrigin,
     ExceptionSeverity,
     ExceptionStatus,
     ExceptionType,
@@ -1155,6 +1161,8 @@ class AuditEvent(Base):
 
 
 class InvoiceExtraction(TimestampMixin, Base):
+    """One durable provider invocation against one exact document link."""
+
     __tablename__ = "invoice_extractions"
 
     id: Mapped[UUID] = mapped_column(
@@ -1181,7 +1189,7 @@ class InvoiceExtraction(TimestampMixin, Base):
     status: Mapped[ExtractionStatus] = mapped_column(
         Enum(ExtractionStatus, name="extraction_status"),
         nullable=False,
-        default=ExtractionStatus.PENDING,
+        default=ExtractionStatus.PROCESSING,
     )
     provider: Mapped[str | None] = mapped_column(
         String(100)
@@ -1189,15 +1197,62 @@ class InvoiceExtraction(TimestampMixin, Base):
     model_name: Mapped[str | None] = mapped_column(
         String(100)
     )
-    extracted_data: Mapped[dict[str, object] | None] = mapped_column(
-        JSON
+    legacy_extracted_data: Mapped[dict[str, object] | None] = mapped_column(
+        JSON,
     )
-    error_message: Mapped[str | None] = mapped_column(
-        String(1024)
+    legacy_error_message: Mapped[str | None] = mapped_column(
+        String(1024),
     )
-    metadata_json: Mapped[dict[str, object] | None] = mapped_column(
-        JSON
+    legacy_metadata_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSON,
     )
+    record_origin: Mapped[ExtractionRecordOrigin] = mapped_column(
+        Enum(
+            ExtractionRecordOrigin,
+            name="extraction_record_origin",
+            native_enum=False,
+            create_constraint=False,
+            length=32,
+        ),
+        nullable=False,
+    )
+    requested_by_actor_type: Mapped[str | None] = mapped_column(String(32))
+    requested_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+    )
+    extractor_version: Mapped[str | None] = mapped_column(String(100))
+    input_integrity_status: Mapped[ExtractionInputIntegrityStatus] = mapped_column(
+        Enum(
+            ExtractionInputIntegrityStatus,
+            name="extraction_input_integrity_status",
+            native_enum=False,
+            create_constraint=False,
+            length=32,
+        ),
+        nullable=False,
+    )
+    provider_metadata_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(
+            JSONB(none_as_null=True), "postgresql"
+        )
+    )
+    validation_result_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(
+            JSONB(none_as_null=True), "postgresql"
+        )
+    )
+    failure_stage: Mapped[ExtractionFailureStage | None] = mapped_column(
+        Enum(
+            ExtractionFailureStage,
+            name="extraction_failure_stage",
+            native_enum=False,
+            create_constraint=False,
+            length=32,
+        )
+    )
+    failure_code: Mapped[str | None] = mapped_column(String(64))
+    failure_message: Mapped[str | None] = mapped_column(String(512))
     started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
@@ -1214,6 +1269,10 @@ class InvoiceExtraction(TimestampMixin, Base):
     )
     document_link: Mapped[DocumentLink] = relationship(
         viewonly=True,
+    )
+    fields: Mapped[list[ExtractionField]] = relationship(
+        back_populates="extraction",
+        order_by="ExtractionField.field_name",
     )
 
     __table_args__ = (
@@ -1237,6 +1296,247 @@ class InvoiceExtraction(TimestampMixin, Base):
             ],
             ondelete="RESTRICT",
             name="fk_invoice_extractions_document_link",
+        ),
+        CheckConstraint(
+            "record_origin IN ('LEGACY_MIGRATED', 'LIVE_EXTRACTION')",
+            name="ck_invoice_extractions_record_origin",
+        ),
+        CheckConstraint(
+            "input_integrity_status IN ('NOT_RECORDED', 'HASH_VERIFIED', "
+            "'LEGACY_SIZE_VERIFIED', 'FAILED', 'LEGACY_UNKNOWN')",
+            name="ck_invoice_extractions_input_integrity",
+        ),
+        CheckConstraint(
+            "failure_stage IS NULL OR failure_stage IN ('DOCUMENT_READ', "
+            "'DOCUMENT_VALIDATION', 'PROVIDER', 'PROVIDER_RESULT', "
+            "'NORMALIZATION', 'LEGACY_UNKNOWN')",
+            name="ck_invoice_extractions_failure_stage",
+        ),
+        CheckConstraint(
+            "(requested_by_actor_type = 'HUMAN' AND requested_by_user_id IS NOT NULL) "
+            "OR (requested_by_actor_type IS NULL AND requested_by_user_id IS NULL)",
+            name="ck_invoice_extractions_actor_user",
+        ),
+        CheckConstraint(
+            "record_origin <> 'LIVE_EXTRACTION' OR ("
+            "status <> 'PENDING' AND requested_by_actor_type = 'HUMAN' "
+            "AND requested_by_user_id IS NOT NULL "
+            "AND provider IS NOT NULL AND length(trim(provider)) > 0 "
+            "AND extractor_version IS NOT NULL "
+            "AND length(trim(extractor_version)) > 0 "
+            "AND started_at IS NOT NULL "
+            "AND legacy_extracted_data IS NULL "
+            "AND legacy_metadata_json IS NULL "
+            "AND legacy_error_message IS NULL)",
+            name="ck_invoice_extractions_live_provenance",
+        ),
+        CheckConstraint(
+            "record_origin <> 'LEGACY_MIGRATED' OR ("
+            "requested_by_actor_type IS NULL AND requested_by_user_id IS NULL "
+            "AND extractor_version IS NULL "
+            "AND input_integrity_status = 'LEGACY_UNKNOWN')",
+            name="ck_invoice_extractions_legacy_provenance",
+        ),
+        CheckConstraint(
+            "record_origin = 'LEGACY_MIGRATED' OR ("
+            "(status IN ('PENDING', 'PROCESSING') AND completed_at IS NULL "
+            "AND failure_stage IS NULL AND failure_code IS NULL "
+            "AND failure_message IS NULL) OR "
+            "(status = 'COMPLETED' AND completed_at IS NOT NULL "
+            "AND failure_stage IS NULL AND failure_code IS NULL "
+            "AND failure_message IS NULL) OR "
+            "(status = 'FAILED' AND completed_at IS NOT NULL "
+            "AND failure_stage IS NOT NULL))",
+            name="ck_invoice_extractions_terminal_shape",
+        ),
+        CheckConstraint(
+            "record_origin <> 'LIVE_EXTRACTION' OR ("
+            "(status = 'PROCESSING' "
+            "AND input_integrity_status = 'NOT_RECORDED' "
+            "AND validation_result_json IS NULL) OR "
+            "(status = 'COMPLETED' "
+            "AND input_integrity_status IN ('HASH_VERIFIED', "
+            "'LEGACY_SIZE_VERIFIED') "
+            "AND validation_result_json IS NOT NULL) OR "
+            "(status = 'FAILED' "
+            "AND input_integrity_status IN ('FAILED', 'HASH_VERIFIED', "
+            "'LEGACY_SIZE_VERIFIED') "
+            "AND failure_code IS NOT NULL AND failure_message IS NOT NULL))",
+            name="ck_invoice_extractions_live_outcome",
+        ),
+        CheckConstraint(
+            "started_at IS NULL OR completed_at IS NULL "
+            "OR completed_at >= started_at",
+            name="ck_invoice_extractions_timestamp_order",
+        ),
+        CheckConstraint(
+            "failure_code IS NULL OR length(trim(failure_code)) > 0",
+            name="ck_invoice_extractions_failure_code_nonempty",
+        ),
+        CheckConstraint(
+            "failure_message IS NULL OR length(trim(failure_message)) > 0",
+            name="ck_invoice_extractions_failure_message_nonempty",
+        ),
+        Index(
+            "ix_invoice_extractions_org_invoice_latest",
+            "organization_id",
+            "invoice_id",
+            desc("created_at"),
+            desc("id"),
+        ),
+    )
+
+
+class ExtractionField(Base):
+    """Immutable normalized candidate observation from one extraction attempt."""
+
+    __tablename__ = "extraction_fields"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    extraction_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    field_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    value_state: Mapped[ExtractionFieldValueState] = mapped_column(
+        Enum(
+            ExtractionFieldValueState,
+            name="extraction_field_value_state",
+            native_enum=False,
+            create_constraint=False,
+            length=32,
+        ),
+        nullable=False,
+    )
+    raw_value_json: Mapped[object | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(
+            JSONB(none_as_null=True), "postgresql"
+        )
+    )
+    normalized_value_json: Mapped[object | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(
+            JSONB(none_as_null=True), "postgresql"
+        )
+    )
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    extraction: Mapped[InvoiceExtraction] = relationship(back_populates="fields")
+    evidence_anchors: Mapped[list[EvidenceAnchor]] = relationship(
+        back_populates="field",
+        order_by="EvidenceAnchor.anchor_position",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "organization_id", name="uq_extraction_fields_id_organization"
+        ),
+        UniqueConstraint(
+            "extraction_id",
+            "field_name",
+            "organization_id",
+            name="uq_extraction_fields_attempt_name_organization",
+        ),
+        ForeignKeyConstraint(
+            ["extraction_id", "organization_id"],
+            ["invoice_extractions.id", "invoice_extractions.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_extraction_fields_attempt_organization",
+        ),
+        CheckConstraint(
+            "field_name IN ('vendor_name', 'invoice_number', 'invoice_date', "
+            "'currency', 'subtotal', 'tax', 'total')",
+            name="ck_extraction_fields_supported_name",
+        ),
+        CheckConstraint(
+            "value_state IN ('PRESENT', 'NOT_OBSERVED', 'LEGACY_UNKNOWN')",
+            name="ck_extraction_fields_value_state",
+        ),
+        CheckConstraint(
+            "(value_state = 'PRESENT' AND normalized_value_json IS NOT NULL) "
+            "OR (value_state IN ('NOT_OBSERVED', 'LEGACY_UNKNOWN') "
+            "AND normalized_value_json IS NULL)",
+            name="ck_extraction_fields_value_shape",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+            name="ck_extraction_fields_confidence",
+        ),
+    )
+
+
+class EvidenceAnchor(Base):
+    """Optional immutable provider-neutral evidence for one candidate field."""
+
+    __tablename__ = "evidence_anchors"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    extraction_field_id: Mapped[UUID] = mapped_column(
+        Uuid, nullable=False, index=True
+    )
+    anchor_position: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    source_text: Mapped[str | None] = mapped_column(String(4000))
+    location_schema: Mapped[str | None] = mapped_column(String(100))
+    location_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(
+            JSONB(none_as_null=True), "postgresql"
+        )
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    field: Mapped[ExtractionField] = relationship(back_populates="evidence_anchors")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "organization_id", name="uq_evidence_anchors_id_organization"
+        ),
+        UniqueConstraint(
+            "extraction_field_id",
+            "anchor_position",
+            "organization_id",
+            name="uq_evidence_anchors_field_position_organization",
+        ),
+        ForeignKeyConstraint(
+            ["extraction_field_id", "organization_id"],
+            ["extraction_fields.id", "extraction_fields.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_evidence_anchors_field_organization",
+        ),
+        CheckConstraint(
+            "anchor_position > 0", name="ck_evidence_anchors_position_positive"
+        ),
+        CheckConstraint(
+            "page_number IS NULL OR page_number > 0",
+            name="ck_evidence_anchors_page_positive",
+        ),
+        CheckConstraint(
+            "source_text IS NULL OR length(trim(source_text)) > 0",
+            name="ck_evidence_anchors_source_text_nonempty",
+        ),
+        CheckConstraint(
+            "(location_schema IS NULL AND location_json IS NULL) OR "
+            "(location_schema IS NOT NULL AND length(trim(location_schema)) > 0 "
+            "AND location_json IS NOT NULL)",
+            name="ck_evidence_anchors_location_pair",
+        ),
+        CheckConstraint(
+            "page_number IS NOT NULL OR source_text IS NOT NULL "
+            "OR location_schema IS NOT NULL",
+            name="ck_evidence_anchors_meaningful",
         ),
     )
 

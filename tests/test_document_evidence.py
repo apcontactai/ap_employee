@@ -401,6 +401,14 @@ def test_upload_requires_explicit_scope_for_nonnull_legal_entity(
         files={"file": ("allowed.pdf", b"allowed", "application/pdf")},
     )
     assert allowed.status_code == 201
+    document_id = allowed.json()["id"]
+    allowed_extract = api_context.client.post(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
+        f"/invoices/{invoice_id}/documents/{document_id}/extract",
+        headers=seeded_tenant.headers_for_one(),
+    )
+    assert allowed_extract.status_code == 200
+    extraction_id = allowed_extract.json()["id"]
     with api_context.session_factory() as db:
         assert db.get(Invoice, invoice_id).legal_entity_id == legal_entity_id
         scope = db.scalar(
@@ -411,7 +419,6 @@ def test_upload_requires_explicit_scope_for_nonnull_legal_entity(
         db.delete(scope)
         db.commit()
 
-    document_id = allowed.json()["id"]
     denied_read = api_context.client.get(
         f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
         f"/invoices/{invoice_id}/documents/{document_id}",
@@ -424,3 +431,13 @@ def test_upload_requires_explicit_scope_for_nonnull_legal_entity(
     )
     assert denied_read.status_code == 403
     assert denied_extract.status_code == 403
+    for path in (
+        f"/invoices/{invoice_id}/extraction",
+        f"/invoices/{invoice_id}/extractions",
+        f"/invoices/{invoice_id}/extractions/{extraction_id}",
+    ):
+        denied_history = api_context.client.get(
+            f"/api/v1/organizations/{seeded_tenant.organization_one_id}{path}",
+            headers=seeded_tenant.headers_for_one(),
+        )
+        assert denied_history.status_code == 403

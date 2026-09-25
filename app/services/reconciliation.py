@@ -9,12 +9,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.models import (
-    InvoiceExtraction,
-    InvoiceReconciliation,
-    Vendor,
-)
+from app.domain.models import InvoiceReconciliation, Vendor
 from app.services.errors import ResourceNotFoundError
+from app.services.extraction_history import candidate_mapping, get_extraction_attempt
 from app.services.invoice import get_invoice_with_current_version
 
 
@@ -413,18 +410,12 @@ def reconcile_invoice(
     # Use extraction_id from the function argument.
     # Do not reference `extraction` before it exists.
     # ---------------------------------------------------------
-    extraction = db.scalar(
-        select(InvoiceExtraction).where(
-            InvoiceExtraction.id == extraction_id,
-            InvoiceExtraction.organization_id == organization_id,
-            InvoiceExtraction.invoice_id == invoice_id,
-        )
+    extraction = get_extraction_attempt(
+        db,
+        extraction_id=extraction_id,
+        organization_id=organization_id,
+        invoice_id=invoice_id,
     )
-
-    if extraction is None:
-        raise ResourceNotFoundError(
-            "Invoice extraction not found for this invoice."
-        )
 
     # ---------------------------------------------------------
     # 4. Only completed extractions can be reconciled.
@@ -437,9 +428,9 @@ def reconcile_invoice(
     # ---------------------------------------------------------
     # 5. Make sure structured extraction data exists.
     # ---------------------------------------------------------
-    extracted_data = extraction.extracted_data
+    extracted_data = candidate_mapping(extraction)
 
-    if not isinstance(extracted_data, dict):
+    if not extracted_data:
         raise ValueError(
             "The selected invoice extraction does not contain "
             "structured extracted data."

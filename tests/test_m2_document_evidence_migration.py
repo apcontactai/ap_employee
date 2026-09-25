@@ -221,7 +221,7 @@ def migrated_database() -> tuple[Engine, LegacyEvidence]:
     try:
         command.upgrade(config, "0013_postgresql_tenant_rls")
         legacy = _seed_legacy_evidence(engine)
-        command.upgrade(config, "head")
+        command.upgrade(config, "0015_m2_document_evidence")
         yield engine, legacy
     finally:
         command.downgrade(config, "base")
@@ -235,9 +235,8 @@ def migrated_database() -> tuple[Engine, LegacyEvidence]:
         get_settings.cache_clear()
 
 
-def test_source_chain_has_document_evidence_head():
+def test_source_chain_contains_document_evidence_revision():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0015_m2_document_evidence"]
     assert (
         script.get_revision("0015_m2_document_evidence").down_revision
         == "0014_m2_invoice_versions"

@@ -14,6 +14,7 @@ from app.domain.models import (
 )
 from app.domain.permissions import PermissionCode as P
 from app.services.errors import InvalidInvoiceStatusTransition
+from app.services.extraction_history import get_latest_extraction_attempt
 from app.services.invoice import get_invoice, get_invoice_with_current_version
 from app.services.invoice_status import transition_invoice_status
 from app.validation.invoice import persist_validation_result, validate_invoice
@@ -39,6 +40,33 @@ class InvoiceWorkflowService:
             target_status=InvoiceStatus.PROCESSING,
             reason="processing_started",
         )
+
+    def prepare_extraction_start(
+        self,
+        *,
+        organization_id: UUID,
+        invoice_id: UUID,
+        actor_user_id: UUID,
+    ) -> Invoice:
+        """Validate/prepare processing without committing the caller's transaction."""
+
+        invoice = get_invoice(
+            self.db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+        if invoice.status in {InvoiceStatus.RECEIVED, InvoiceStatus.NEEDS_REVIEW}:
+            self._transition_without_commit(
+                invoice=invoice,
+                target_status=InvoiceStatus.PROCESSING,
+                actor_user_id=actor_user_id,
+                reason="processing_started",
+            )
+        elif invoice.status != InvoiceStatus.PROCESSING:
+            raise InvalidInvoiceStatusTransition(
+                f"Invoice extraction cannot run from {invoice.status.value}."
+            )
+        return invoice
 
     def move_to_review(
         self,
@@ -452,18 +480,10 @@ class InvoiceWorkflowService:
         self,
         invoice: Invoice,
     ) -> InvoiceExtraction | None:
-        return self.db.scalar(
-            select(InvoiceExtraction)
-            .where(
-                InvoiceExtraction.organization_id
-                == invoice.organization_id,
-                InvoiceExtraction.invoice_id
-                == invoice.id,
-            )
-            .order_by(
-                InvoiceExtraction.created_at.desc(),
-                InvoiceExtraction.id.desc(),
-            )
+        return get_latest_extraction_attempt(
+            self.db,
+            organization_id=invoice.organization_id,
+            invoice_id=invoice.id,
         )
 
     def _ensure_extraction_is_safe(
@@ -488,9 +508,7 @@ class InvoiceWorkflowService:
                 "Invoice extraction is not complete yet."
             )
 
-        validation = (
-            extraction.metadata_json or {}
-        ).get("validation")
+        validation = extraction.validation_result_json
 
         if (
             isinstance(validation, dict)

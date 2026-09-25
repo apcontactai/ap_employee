@@ -14,6 +14,7 @@ import {
   browserLoginUrl,
   clearInMemoryCsrfToken,
   createOrganizationApi,
+  developmentBrowserLogin,
   getSelfContext,
   logoutBrowserSession,
   subscribeToAuthenticationFailure,
@@ -106,9 +107,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [becomeUnauthenticated, loadSession]);
 
-  const login = useCallback(() => {
+  const login = useCallback(async () => {
+    if (process.env.NODE_ENV === "development") {
+      try {
+        await developmentBrowserLogin();
+        await loadSession();
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404) {
+          setMessage(
+            error instanceof Error
+              ? error.message
+              : "Development authentication failed.",
+          );
+          setStatus("unavailable");
+          return;
+        }
+      }
+    }
+
     window.location.assign(browserLoginUrl(currentReturnPath()));
-  }, []);
+  }, [loadSession]);
 
   const logout = useCallback(async () => {
     setMessage(null);

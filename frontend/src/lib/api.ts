@@ -287,6 +287,14 @@ export function safeLocalReturnPath(value: string): string {
   return value;
 }
 
+export async function developmentBrowserLogin(): Promise<void> {
+  return request<void>(
+    "/api/v1/auth/development-login",
+    { method: "POST" },
+    false,
+  );
+}
+
 export function browserLoginUrl(returnPath: string): string {
   const query = new URLSearchParams({
     return_to: safeLocalReturnPath(returnPath),

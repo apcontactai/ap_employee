@@ -5,6 +5,7 @@ from binascii import Error as BinasciiError
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import UUID
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     app_name: str = "AI Accounts Payable Employee"
     app_environment: str = "development"
     development_auth_enabled: bool = False
+    development_browser_user_id: UUID | None = None
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_discovery_url: str | None = None

@@ -104,6 +104,57 @@ def _single_query_value(request: Request, name: str) -> str | None:
     return values[0] if len(values) == 1 else None
 
 
+@router.post("/development-login", status_code=status.HTTP_204_NO_CONTENT)
+def development_login(
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> Response:
+    if (
+        settings.app_environment != "development"
+        or not settings.development_auth_enabled
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found.")
+
+    user_id = settings.development_browser_user_id
+    if user_id is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Development authentication is not configured.",
+        )
+
+    if db.get(User, user_id) is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Development authentication is not configured.",
+        )
+
+    try:
+        browser_session = create_browser_session(
+            db,
+            settings,
+            user_id=user_id,
+            audit_mechanism="development_browser_login",
+        )
+        db.commit()
+    except BrowserSessionError as error:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Development authentication is unavailable.",
+        ) from error
+    except Exception:
+        db.rollback()
+        raise
+
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    set_browser_session_cookie(
+        response,
+        raw_token=browser_session.raw_token,
+        settings=settings,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 @router.get("/login", response_class=RedirectResponse)
 def login(
     request: Request,

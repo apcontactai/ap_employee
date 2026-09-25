@@ -7,6 +7,7 @@ import {
   browserLoginUrl,
   clearInMemoryCsrfToken,
   createOrganizationApi,
+  developmentBrowserLogin,
   getSelfContext,
   logoutBrowserSession,
   safeLocalReturnPath,
@@ -441,4 +442,28 @@ test("legal entity context refuses to select zero or multiple active legal entit
   assert.equal(none.kind, "none");
   assert.equal(multiple.kind, "selection_required");
   assert.equal(multiple.legalEntities.length, 2);
+});
+
+test("development browser login creates a session without authority headers or CSRF", async () => {
+  let capturedUrl;
+  let capturedOptions;
+
+  globalThis.fetch = async (url, options) => {
+    capturedUrl = url;
+    capturedOptions = options;
+    return new Response(null, { status: 204 });
+  };
+
+  await developmentBrowserLogin();
+
+  const requestUrl = new URL(capturedUrl);
+  const headers = new Headers(capturedOptions.headers);
+
+  assert.equal(requestUrl.pathname, "/api/v1/auth/development-login");
+  assert.equal(capturedOptions.method, "POST");
+  assert.equal(capturedOptions.credentials, "include");
+  assert.equal(headers.has("X-CSRF-Token"), false);
+  assert.equal(headers.has("X-User-ID"), false);
+  assert.equal(headers.has("Authorization"), false);
+  assert.equal(headers.has("X-Organization-ID"), false);
 });

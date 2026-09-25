@@ -534,3 +534,76 @@ def test_cookie_clear_helper_uses_same_security_scope():
     assert "httponly" in header
     assert "samesite=lax" in header
     assert "path=/api/v1" in header
+
+def test_development_browser_login_creates_normal_session(
+    api_context, seeded_tenant,
+):
+    settings = settings_for_test(environment="development")
+    settings.development_browser_user_id = seeded_tenant.user_one_id
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    response = api_context.client.post(
+        "/api/v1/auth/development-login",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 204, response.text
+    assert "ap_browser_session" in response.cookies
+
+    me = api_context.client.get("/api/v1/me")
+    assert me.status_code == 200
+    assert me.json()["user_id"] == str(seeded_tenant.user_one_id)
+
+
+@pytest.mark.parametrize("environment", ["testing", "staging", "production"])
+def test_development_browser_login_is_unavailable_outside_development(
+    api_context, seeded_tenant, environment,
+):
+    settings = settings_for_test(environment=environment)
+    settings.development_browser_user_id = seeded_tenant.user_one_id
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    response = api_context.client.post("/api/v1/auth/development-login")
+
+    assert response.status_code == 404
+    assert "ap_browser_session" not in response.cookies
+
+
+def test_development_browser_login_requires_explicit_auth_gate(
+    api_context, seeded_tenant,
+):
+    settings = settings_for_test(
+        environment="development",
+        development_auth_enabled=False,
+    )
+    settings.development_browser_user_id = seeded_tenant.user_one_id
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    response = api_context.client.post("/api/v1/auth/development-login")
+
+    assert response.status_code == 404
+    assert "ap_browser_session" not in response.cookies
+
+
+def test_development_browser_login_requires_configured_user(api_context):
+    settings = settings_for_test(environment="development")
+    settings.development_browser_user_id = None
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    response = api_context.client.post("/api/v1/auth/development-login")
+
+    assert response.status_code == 503
+    assert "ap_browser_session" not in response.cookies
+
+
+def test_development_browser_login_rejects_unknown_user(
+    api_context,
+):
+    settings = settings_for_test(environment="development")
+    settings.development_browser_user_id = uuid4()
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    response = api_context.client.post("/api/v1/auth/development-login")
+
+    assert response.status_code == 503
+    assert "ap_browser_session" not in response.cookies

@@ -74,6 +74,7 @@ def create_browser_session(
     if audit_mechanism not in {
         "server_managed_opaque_session",
         "oidc_authorization_code_pkce",
+        "development_browser_login",
     }:
         raise BrowserSessionError("Browser session mechanism is invalid.")
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -149,7 +149,7 @@ def test_validation_uses_current_version_when_legacy_fields_diverge(
         invoice.total = Decimal("-999.00")
         db.commit()
 
-        _, result = validate_and_persist_invoice(
+        validation, result = validate_and_persist_invoice(
             db,
             organization_id=seeded_tenant.organization_one_id,
             actor_user_id=seeded_tenant.user_one_id,
@@ -158,7 +158,20 @@ def test_validation_uses_current_version_when_legacy_fields_diverge(
 
         assert result.is_valid is True
         assert result.failed_checks == []
+        assert validation.source_invoice_version_id == invoice.current_version_id
         assert db.get(Invoice, invoice.id).status == InvoiceStatus.VALIDATED
+
+        legacy_validation = InvoiceValidation(
+            organization_id=seeded_tenant.organization_one_id,
+            invoice_id=invoice.id,
+            source_invoice_version_id=None,
+            passed_checks=[],
+            failed_checks=[],
+            warnings=[],
+        )
+        db.add(legacy_validation)
+        db.commit()
+        assert legacy_validation.source_invoice_version_id is None
 
 
 def test_duplicate_detection_joins_candidate_current_versions(
@@ -226,7 +239,7 @@ def test_reconciliation_uses_current_version_facts_and_vendor(
 ):
     with api_context.session_factory() as db:
         vendor = _create_vendor(db, seeded_tenant, "Authoritative vendor")
-        invoice, _ = _create_invoice(
+        invoice, version = _create_invoice(
             db,
             seeded_tenant,
             vendor=vendor,
@@ -306,7 +319,7 @@ def test_reconciliation_uses_current_version_facts_and_vendor(
         invoice.total = Decimal("990.00")
         db.commit()
 
-        _, result = reconcile_invoice(
+        first_run, result = reconcile_invoice(
             db,
             organization_id=seeded_tenant.organization_one_id,
             invoice_id=invoice.id,
@@ -314,6 +327,7 @@ def test_reconciliation_uses_current_version_facts_and_vendor(
         )
 
         assert result.overall_status == "match"
+        assert first_run.source_invoice_version_id == version.id
         assert {
             field: comparison.stored_value
             for field, comparison in result.results.items()
@@ -326,6 +340,49 @@ def test_reconciliation_uses_current_version_facts_and_vendor(
             "tax": "18.00",
             "total": "118.00",
         }
+
+        first_id = first_run.id
+        first_performed_at = first_run.performed_at
+        first_results = first_run.results_json
+        db.commit()
+
+        vendor.name = f"Renamed vendor {uuid4()}"
+        db.commit()
+        second_run, second_result = reconcile_invoice(
+            db,
+            organization_id=seeded_tenant.organization_one_id,
+            invoice_id=invoice.id,
+            extraction_id=extraction.id,
+        )
+        db.commit()
+
+        assert second_run.id != first_id
+        assert second_run.source_invoice_version_id == version.id
+        assert second_result.results["vendor_name"].stored_value == vendor.name
+        assert second_result.results["vendor_name"].result == "difference"
+        saved_first = db.get(InvoiceReconciliation, first_id)
+        assert saved_first is not None
+        assert saved_first.source_invoice_version_id == version.id
+        assert saved_first.performed_at == first_performed_at
+        assert saved_first.results_json == first_results
+        assert db.scalar(
+            select(func.count()).select_from(InvoiceReconciliation).where(
+                InvoiceReconciliation.invoice_id == invoice.id,
+                InvoiceReconciliation.extraction_id == extraction.id,
+            )
+        ) == 2
+
+        legacy_reconciliation = InvoiceReconciliation(
+            organization_id=seeded_tenant.organization_one_id,
+            invoice_id=invoice.id,
+            extraction_id=extraction.id,
+            source_invoice_version_id=None,
+            overall_status="incomplete",
+            results_json={},
+        )
+        db.add(legacy_reconciliation)
+        db.commit()
+        assert legacy_reconciliation.source_invoice_version_id is None
 
 
 def test_employee_actions_use_authoritative_facts_in_decisions_and_payloads(
@@ -388,6 +445,12 @@ def test_employee_actions_use_authoritative_facts_in_decisions_and_payloads(
         assert validation_action.output_data["invoice_number"] == (
             "AUTHORITATIVE-ACTION"
         )
+        validation = db.get(
+            InvoiceValidation,
+            UUID(validation_action.output_data["validation_id"]),
+        )
+        assert validation is not None
+        assert validation.source_invoice_version_id == invoice.current_version_id
 
 
 def test_missing_current_version_fails_before_validation_mutation(

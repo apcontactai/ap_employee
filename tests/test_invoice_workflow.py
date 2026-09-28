@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from app.ai.extraction import FakeExtractionService
 from app.domain.enums import InvoiceStatus
-from app.domain.models import AuditEvent, Invoice, InvoiceExtraction, Vendor
+from app.domain.models import AuditEvent, Invoice, InvoiceExtraction, InvoiceValidation, Vendor
 from app.main import app
 from app.services.errors import InvalidInvoiceStatusTransition
 from app.services.extraction import extract_invoice_document
@@ -335,6 +335,16 @@ def test_ready_for_approval_runs_deterministic_invoice_checks(api_context, seede
     )
     assert ready.status_code == 200, ready.json()
     assert ready.json()["status"] == "READY_FOR_APPROVAL"
+    with api_context.session_factory() as db:
+        invoice = db.get(Invoice, invoice_id)
+        validation = db.scalar(
+            select(InvoiceValidation)
+            .where(InvoiceValidation.invoice_id == invoice_id)
+            .order_by(InvoiceValidation.performed_at.desc(), InvoiceValidation.id.desc())
+        )
+        assert invoice is not None
+        assert validation is not None
+        assert validation.source_invoice_version_id == invoice.current_version_id
 
 
 def test_ready_for_approval_sends_invalid_invoice_to_review(api_context, seeded_tenant, grant_permissions):

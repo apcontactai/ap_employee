@@ -25,7 +25,10 @@ COMPOSITE_TENANT_CONSTRAINTS = {
         "fk_document_links_document_organization",
         "fk_document_links_invoice_organization",
     },
-    "invoice_validations": {"fk_invoice_validations_invoice_organization"},
+    "invoice_validations": {
+        "fk_invoice_validations_invoice_organization",
+        "fk_invoice_validations_source_version_same_invoice",
+    },
     "invoice_extractions": {
         "fk_invoice_extractions_invoice_organization",
         "fk_invoice_extractions_document_link",
@@ -38,7 +41,8 @@ COMPOSITE_TENANT_CONSTRAINTS = {
     },
     "invoice_reconciliations": {
         "fk_invoice_reconciliations_invoice_organization",
-        "fk_invoice_reconciliations_extraction_organization",
+        "fk_invoice_reconciliations_extraction_same_invoice",
+        "fk_invoice_reconciliations_source_version_same_invoice",
     },
     "ap_work_items": {
         "fk_ap_work_items_employee_organization",

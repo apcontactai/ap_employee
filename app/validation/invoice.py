@@ -273,11 +273,13 @@ def persist_validation_result(
     db: Session,
     *,
     invoice: Invoice,
+    current_version: InvoiceVersion,
     result: InvoiceValidationResult,
 ) -> InvoiceValidation:
     validation = InvoiceValidation(
         organization_id=invoice.organization_id,
         invoice_id=invoice.id,
+        source_invoice_version_id=current_version.id,
         passed_checks=[
             check.as_dict()
             for check in result.passed_checks

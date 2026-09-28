@@ -448,6 +448,7 @@ def _validate_invoice_handler(
     validation = persist_validation_result(
         db,
         invoice=invoice,
+        current_version=current_version,
         result=result,
     )
 

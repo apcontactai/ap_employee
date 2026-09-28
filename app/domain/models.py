@@ -1095,6 +1095,7 @@ class InvoiceValidation(Base):
         nullable=False,
         index=True,
     )
+    source_invoice_version_id: Mapped[UUID | None] = mapped_column(Uuid)
     passed_checks: Mapped[list[dict[str, str]]] = mapped_column(
         JSON,
         nullable=False,
@@ -1130,6 +1131,12 @@ class InvoiceValidation(Base):
             ["invoices.id", "invoices.organization_id"],
             ondelete="RESTRICT",
             name="fk_invoice_validations_invoice_organization",
+        ),
+        ForeignKeyConstraint(
+            ["source_invoice_version_id", "invoice_id", "organization_id"],
+            ["invoice_versions.id", "invoice_versions.invoice_id", "invoice_versions.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_validations_source_version_same_invoice",
         ),
     )
 
@@ -1610,6 +1617,7 @@ class InvoiceReconciliation(Base):
         nullable=False,
         index=True,
     )
+    source_invoice_version_id: Mapped[UUID | None] = mapped_column(Uuid)
     overall_status: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
@@ -1641,21 +1649,29 @@ class InvoiceReconciliation(Base):
             name="fk_invoice_reconciliations_invoice_organization",
         ),
         ForeignKeyConstraint(
-            ["extraction_id", "organization_id"],
-            ["invoice_extractions.id", "invoice_extractions.organization_id"],
+            ["extraction_id", "invoice_id", "organization_id"],
+            ["invoice_extractions.id", "invoice_extractions.invoice_id", "invoice_extractions.organization_id"],
             ondelete="RESTRICT",
-            name="fk_invoice_reconciliations_extraction_organization",
+            name="fk_invoice_reconciliations_extraction_same_invoice",
+        ),
+        ForeignKeyConstraint(
+            ["source_invoice_version_id", "invoice_id", "organization_id"],
+            ["invoice_versions.id", "invoice_versions.invoice_id", "invoice_versions.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_invoice_reconciliations_source_version_same_invoice",
         ),
         Index(
             "ix_invoice_reconciliations_org_invoice",
             "organization_id",
             "invoice_id",
         ),
-        UniqueConstraint(
+        Index(
+            "ix_invoice_reconciliations_org_invoice_extraction_latest",
             "organization_id",
             "invoice_id",
             "extraction_id",
-            name="uq_invoice_reconciliations_org_invoice_extraction",
+            desc("performed_at"),
+            desc("id"),
         ),
     )
 

@@ -138,6 +138,7 @@ class InvoiceWorkflowService:
             validation = persist_validation_result(
                 self.db,
                 invoice=invoice,
+                current_version=current_version,
                 result=validation_result,
             )
 

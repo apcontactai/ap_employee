@@ -503,42 +503,17 @@ def reconcile_invoice(
 
     serialized_results = _serialize_results(results)
 
-    # ---------------------------------------------------------
-    # 7. Find the current reconciliation for this exact
-    #    organization + invoice + extraction combination.
-    # ---------------------------------------------------------
-    reconciliation = db.scalar(
-        select(InvoiceReconciliation).where(
-            InvoiceReconciliation.organization_id == organization_id,
-            InvoiceReconciliation.invoice_id == invoice_id,
-            InvoiceReconciliation.extraction_id == extraction_id,
-        )
-    )
-
     now = datetime.now(timezone.utc)
-
-    # ---------------------------------------------------------
-    # 8. Update existing reconciliation or create a new one.
-    #
-    # This allows a human correction to be reflected when the
-    # same extraction is reconciled again.
-    # ---------------------------------------------------------
-    if reconciliation is None:
-        reconciliation = InvoiceReconciliation(
-            organization_id=organization_id,
-            invoice_id=invoice_id,
-            extraction_id=extraction_id,
-            overall_status=overall_status,
-            results_json=serialized_results,
-            performed_at=now,
-        )
-
-        db.add(reconciliation)
-
-    else:
-        reconciliation.overall_status = overall_status
-        reconciliation.results_json = serialized_results
-        reconciliation.performed_at = now
+    reconciliation = InvoiceReconciliation(
+        organization_id=organization_id,
+        invoice_id=invoice_id,
+        extraction_id=extraction_id,
+        source_invoice_version_id=current_version.id,
+        overall_status=overall_status,
+        results_json=serialized_results,
+        performed_at=now,
+    )
+    db.add(reconciliation)
 
     db.flush()
 

@@ -29,6 +29,7 @@ from app.domain.models import (
     Invoice,
     InvoiceExtraction,
     InvoiceLineVersion,
+    InvoiceValidation,
     InvoiceVersion,
     LegalEntity,
     MembershipLegalEntityScope,
@@ -36,6 +37,31 @@ from app.domain.models import (
     Vendor,
 )
 from app.domain.permissions import PermissionCode as P
+from app.services.derived_result_freshness import FreshnessState, validation_freshness
+
+
+def test_promotion_immediately_stales_prior_validation(
+    api_context, seeded_tenant, grant_permissions,
+):
+    seed = _seed_promotion(api_context, seeded_tenant)
+    _grant(grant_permissions, seeded_tenant, P.INVOICE_CORRECT, P.DOCUMENT_READ, P.INVOICE_PROCESS)
+    with api_context.session_factory.begin() as db:
+        old = InvoiceValidation(
+            organization_id=seeded_tenant.organization_one_id,
+            invoice_id=seed.invoice_id,
+            source_invoice_version_id=seed.version_id,
+            passed_checks=[], failed_checks=[], warnings=[],
+        )
+        db.add(old)
+        db.flush()
+        old_id = old.id
+    response = _promote(api_context, seeded_tenant, seed)
+    assert response.status_code == 200, response.json()
+    with api_context.session_factory() as db:
+        old = db.get(InvoiceValidation, old_id)
+        invoice = db.get(Invoice, seed.invoice_id)
+        assert old.source_invoice_version_id == seed.version_id
+        assert validation_freshness(old, invoice.current_version_id) == FreshnessState.STALE
 
 
 @dataclass(frozen=True)

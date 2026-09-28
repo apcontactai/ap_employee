@@ -11,11 +11,21 @@ from app.domain.models import (
     Invoice,
     InvoiceExtraction,
     InvoiceReconciliation,
+    InvoiceVersion,
+    Vendor,
 )
 from app.domain.permissions import PermissionCode as P
 from app.services.errors import InvalidInvoiceStatusTransition
 from app.services.extraction_history import get_latest_extraction_attempt
-from app.services.invoice import get_invoice, get_invoice_with_current_version
+from app.services.derived_result_freshness import (
+    FreshnessState,
+    reconciliation_freshness,
+)
+from app.services.invoice import (
+    get_invoice,
+    lock_invoice_with_current_version,
+    require_evaluated_version_still_current,
+)
 from app.services.invoice_status import transition_invoice_status
 from app.validation.invoice import persist_validation_result, validate_invoice
 
@@ -91,7 +101,7 @@ class InvoiceWorkflowService:
         invoice_id: UUID,
         actor_user_id: UUID,
     ) -> Invoice:
-        invoice, current_version = get_invoice_with_current_version(
+        invoice, current_version = lock_invoice_with_current_version(
             self.db,
             organization_id=organization_id,
             invoice_id=invoice_id,
@@ -123,6 +133,7 @@ class InvoiceWorkflowService:
             elif invoice.status == InvoiceStatus.NEEDS_REVIEW:
                 self._ensure_review_is_resolved(
                     invoice,
+                    current_version,
                     latest_extraction,
                 )
 
@@ -140,6 +151,9 @@ class InvoiceWorkflowService:
                 invoice=invoice,
                 current_version=current_version,
                 result=validation_result,
+            )
+            require_evaluated_version_still_current(
+                self.db, invoice=invoice, evaluated_version=current_version
             )
 
             record_audit_event(
@@ -524,6 +538,7 @@ class InvoiceWorkflowService:
     def _ensure_review_is_resolved(
         self,
         invoice: Invoice,
+        current_version: InvoiceVersion,
         extraction: InvoiceExtraction | None,
     ) -> None:
         if extraction is None:
@@ -563,6 +578,22 @@ class InvoiceWorkflowService:
             raise InvalidInvoiceStatusTransition(
                 "Invoice review has not been reconciled after "
                 "the human correction."
+            )
+
+        # Recheck the current vendor name for this decision. Vendor master data
+        # is read-only to the runtime role, so this is a read-time observation.
+        current_vendor_name = self.db.scalar(
+            select(Vendor.name)
+            .where(
+                Vendor.id == current_version.vendor_id,
+                Vendor.organization_id == invoice.organization_id,
+            )
+        )
+        if reconciliation_freshness(
+            reconciliation, invoice.current_version_id, current_vendor_name
+        ) != FreshnessState.CURRENT:
+            raise InvalidInvoiceStatusTransition(
+                "Invoice review requires a current reconciliation run."
             )
 
         if reconciliation.overall_status == "difference":

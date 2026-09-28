@@ -165,10 +165,25 @@ class InvoiceValidationRead(BaseModel):
 
     id: UUID
     invoice_id: UUID
+    source_invoice_version_id: UUID | None
+    authority_freshness_state: str
+    freshness_state: str
     passed_checks: list[ValidationCheckRead]
     failed_checks: list[ValidationCheckRead]
     warnings: list[ValidationCheckRead]
     performed_at: datetime
+
+
+class InvoiceReconciliationRead(BaseModel):
+    id: UUID
+    organization_id: UUID
+    invoice_id: UUID
+    extraction_id: UUID
+    source_invoice_version_id: UUID | None
+    overall_status: str
+    results: object
+    performed_at: datetime
+    freshness_state: str
 
 
 class EvidenceAnchorRead(BaseModel):

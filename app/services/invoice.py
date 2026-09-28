@@ -313,12 +313,44 @@ def _lock_invoice_for_authority_change(
             Invoice.organization_id == organization_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if invoice is None:
         raise ResourceNotFoundError(
             "Invoice not found in this organization."
         )
     return invoice
+
+
+def lock_invoice_with_current_version(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_id: UUID,
+) -> tuple[Invoice, InvoiceVersion]:
+    """Use the authority-change row lock through a current-state decision."""
+    invoice = _lock_invoice_for_authority_change(
+        db, organization_id=organization_id, invoice_id=invoice_id
+    )
+    return invoice, _load_current_invoice_version(
+        db, invoice=invoice, organization_id=organization_id
+    )
+
+
+def require_evaluated_version_still_current(
+    db: Session, *, invoice: Invoice, evaluated_version: InvoiceVersion
+) -> None:
+    """Reject a workflow decision if its evaluated authority has moved."""
+    current_id = db.scalar(
+        select(Invoice.current_version_id).where(
+            Invoice.id == invoice.id,
+            Invoice.organization_id == invoice.organization_id,
+        )
+    )
+    if current_id != evaluated_version.id:
+        raise InvalidInvoiceStatusTransition(
+            "Invoice authority changed during validation; validate again."
+        )
 
 
 def _require_invoice_legal_entity_scope(
@@ -1092,7 +1124,7 @@ def validate_and_persist_invoice(
     actor_user_id: UUID,
     invoice_id: UUID,
 ) -> tuple[InvoiceValidation, InvoiceValidationResult]:
-    invoice, current_version = get_invoice_with_current_version(
+    invoice, current_version = lock_invoice_with_current_version(
         db,
         organization_id=organization_id,
         invoice_id=invoice_id,
@@ -1116,6 +1148,9 @@ def validate_and_persist_invoice(
             invoice=invoice,
             current_version=current_version,
             result=result,
+        )
+        require_evaluated_version_still_current(
+            db, invoice=invoice, evaluated_version=current_version
         )
 
         record_audit_event(

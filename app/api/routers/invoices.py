@@ -13,7 +13,6 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from app.ai.dependencies import get_extraction_service
@@ -32,6 +31,7 @@ from app.schemas.invoice import (
     InvoiceDocumentRead,
     InvoiceExtractionRead,
     InvoiceRead,
+    InvoiceReconciliationRead,
     InvoiceReviewUpdate,
     InvoiceValidationRead,
     WorkflowExceptionRequest,
@@ -67,6 +67,17 @@ from app.services.invoice import (
     validate_and_persist_invoice,
 )
 from app.services.reconciliation import reconcile_invoice
+from app.services.derived_result_freshness import (
+    reconciliation_freshness,
+    validation_authority_freshness,
+    validation_freshness,
+)
+from app.services.derived_result_history import (
+    current_vendor_name,
+    list_reconciliations,
+    list_validations,
+    lock_invoice_for_freshness_read,
+)
 from app.services.workflow import InvoiceWorkflowService
 from app.storage.dependencies import get_document_storage
 from app.storage.local import (
@@ -79,6 +90,40 @@ router = APIRouter(
     prefix="/organizations/{organization_id}/invoices",
     tags=["invoices"],
 )
+
+
+def _validation_read(validation, current_version_id: UUID | None) -> InvoiceValidationRead:
+    return InvoiceValidationRead(
+        id=validation.id,
+        invoice_id=validation.invoice_id,
+        source_invoice_version_id=validation.source_invoice_version_id,
+        authority_freshness_state=validation_authority_freshness(
+            validation, current_version_id
+        ).value,
+        freshness_state=validation_freshness(validation, current_version_id).value,
+        passed_checks=validation.passed_checks,
+        failed_checks=validation.failed_checks,
+        warnings=validation.warnings,
+        performed_at=validation.performed_at,
+    )
+
+
+def _reconciliation_read(
+    reconciliation, current_version_id: UUID | None, vendor_name: str | None
+) -> InvoiceReconciliationRead:
+    return InvoiceReconciliationRead(
+        id=reconciliation.id,
+        organization_id=reconciliation.organization_id,
+        invoice_id=reconciliation.invoice_id,
+        extraction_id=reconciliation.extraction_id,
+        source_invoice_version_id=reconciliation.source_invoice_version_id,
+        overall_status=reconciliation.overall_status,
+        results=reconciliation.results_json,
+        performed_at=reconciliation.performed_at,
+        freshness_state=reconciliation_freshness(
+            reconciliation, current_version_id, vendor_name
+        ).value,
+    )
 
 
 _STRONG_ROW_VERSION_ETAG = re.compile(r'^"([1-9][0-9]*)"$')
@@ -531,6 +576,12 @@ def validate_invoice_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceValidationRead:
     try:
+        authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
         validation, _ = validate_and_persist_invoice(
             db,
             organization_id=organization_id,
@@ -538,7 +589,14 @@ def validate_invoice_endpoint(
             invoice_id=invoice_id,
         )
 
-        return InvoiceValidationRead.model_validate(validation)
+        invoice = authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        invoice = lock_invoice_for_freshness_read(db, invoice)
+        return _validation_read(validation, invoice.current_version_id)
 
     except ResourceNotFoundError as error:
         raise HTTPException(
@@ -557,6 +615,43 @@ def validate_invoice_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         ) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
+
+
+@router.get("/{invoice_id}/validations", response_model=list[InvoiceValidationRead])
+def list_invoice_validations_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_PROCESS))],
+    db: Session = Depends(get_db),
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[InvoiceValidationRead]:
+    try:
+        invoice = authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        invoice = lock_invoice_for_freshness_read(db, invoice)
+        return [
+            _validation_read(item, invoice.current_version_id)
+            for item in list_validations(
+                db, organization_id=organization_id, invoice_id=invoice_id,
+                limit=limit, offset=offset,
+            )
+        ]
+    except ResourceNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Operation is not authorized.") from error
 
 
 @router.patch(
@@ -663,15 +758,15 @@ def update_invoice_after_review_endpoint(
 
 @router.post(
     "/{invoice_id}/reconciliation",
-    response_model=dict[str, object],
+    response_model=InvoiceReconciliationRead,
 )
 def reconcile_invoice_endpoint(
     organization_id: UUID,
     invoice_id: UUID,
-    _: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW, P.DOCUMENT_READ))],
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW, P.DOCUMENT_READ))],
     extraction_id: UUID = Query(...),
     db: Session = Depends(get_db),
-) -> dict[str, object]:
+) -> InvoiceReconciliationRead:
     """
     Reconcile one invoice against one specific extraction.
 
@@ -681,7 +776,13 @@ def reconcile_invoice_endpoint(
     """
 
     try:
-        reconciliation, result = reconcile_invoice(
+        authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        reconciliation, _ = reconcile_invoice(
             db,
             organization_id=organization_id,
             invoice_id=invoice_id,
@@ -691,15 +792,16 @@ def reconcile_invoice_endpoint(
         db.commit()
         db.refresh(reconciliation)
 
-        return {
-            "id": str(reconciliation.id),
-            "organization_id": str(reconciliation.organization_id),
-            "invoice_id": str(reconciliation.invoice_id),
-            "extraction_id": str(reconciliation.extraction_id),
-            "overall_status": result.overall_status,
-            "results": jsonable_encoder(result.results),
-            "performed_at": reconciliation.performed_at,
-        }
+        invoice = authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        invoice = lock_invoice_for_freshness_read(db, invoice)
+        return _reconciliation_read(
+            reconciliation, invoice.current_version_id, current_vendor_name(db, invoice)
+        )
 
     except ResourceNotFoundError as error:
         db.rollback()
@@ -724,6 +826,45 @@ def reconcile_invoice_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         ) from error
+
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
+        ) from error
+
+
+@router.get("/{invoice_id}/reconciliations", response_model=list[InvoiceReconciliationRead])
+def list_invoice_reconciliations_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    tenant: Annotated[TenantContext, Depends(require_permissions(P.INVOICE_REVIEW, P.DOCUMENT_READ))],
+    db: Session = Depends(get_db),
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[InvoiceReconciliationRead]:
+    try:
+        invoice = authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
+        invoice = lock_invoice_for_freshness_read(db, invoice)
+        vendor_name = current_vendor_name(db, invoice)
+        return [
+            _reconciliation_read(item, invoice.current_version_id, vendor_name)
+            for item in list_reconciliations(
+                db, organization_id=organization_id, invoice_id=invoice_id,
+                limit=limit, offset=offset,
+            )
+        ]
+    except ResourceNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Operation is not authorized.") from error
 
 
 @router.post(
@@ -835,6 +976,12 @@ def ready_for_approval_endpoint(
     db: Session = Depends(get_db),
 ) -> InvoiceRead:
     try:
+        authorize_invoice_evidence_access(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+        )
         _get_invoice_read_or_conflict(
             db,
             organization_id=organization_id,
@@ -861,6 +1008,17 @@ def ready_for_approval_endpoint(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
+        ) from error
+    except AuthoritativeInvoiceStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except AuthorizationDeniedError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation is not authorized.",
         ) from error
 
 

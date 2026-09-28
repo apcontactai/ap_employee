@@ -6,12 +6,12 @@ refuses the documented primary database name and refuses any non-empty target.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import os
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 from alembic import command
@@ -47,6 +47,7 @@ from app.domain.models import (
     Invoice,
     InvoiceExtraction,
     InvoiceLineVersion,
+    InvoiceValidation,
     InvoiceVersion,
     Organization,
     OrganizationMembership,
@@ -54,13 +55,22 @@ from app.domain.models import (
     Vendor,
 )
 from app.domain.permissions import PermissionCode as P
-from app.services.errors import StaleInvoiceVersionError
+import app.services.invoice as invoice_service
+from app.services.derived_result_freshness import FreshnessState, validation_freshness
+from app.services.derived_result_history import (
+    current_vendor_name,
+    lock_invoice_for_freshness_read,
+)
+from app.services.errors import ResourceNotFoundError, StaleInvoiceVersionError
 from app.services.invoice import (
     create_invoice,
+    get_invoice,
     list_invoices,
     promote_extraction_candidate,
     update_invoice_after_review,
+    validate_and_persist_invoice,
 )
+from app.services.workflow import InvoiceWorkflowService
 from app.services.vendor import create_vendor
 
 
@@ -795,6 +805,175 @@ def _cleanup_pg_promotion(
         db.execute(delete(Document).where(Document.id == document_id))
         db.execute(delete(AuditEvent).where(AuditEvent.entity_id == invoice_id))
         db.execute(delete(Invoice).where(Invoice.id == invoice_id))
+
+
+def test_runtime_history_read_lock_and_vendor_lookup_respect_rls(
+    postgresql_engine, pg_session_factory, pg_tenants,
+):
+    if TEST_RUNTIME_DATABASE_URL is None:
+        pytest.skip("TEST_RUNTIME_DATABASE_URL is unavailable.")
+    invoice_id, extraction_id, document_id = _seed_pg_promotion(
+        pg_session_factory, pg_tenants, suffix=f"HISTORY-{uuid4()}"
+    )
+    runtime_engine, runtime_factory = _runtime_promotion_factory(postgresql_engine)
+    try:
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            invoice = get_invoice(
+                db, organization_id=pg_tenants.organization_a, invoice_id=invoice_id
+            )
+            locked = lock_invoice_for_freshness_read(db, invoice)
+            assert locked.current_version_id == invoice.current_version_id
+            assert current_vendor_name(db, locked)
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_b)
+            with pytest.raises(ResourceNotFoundError):
+                get_invoice(
+                    db, organization_id=pg_tenants.organization_b,
+                    invoice_id=invoice_id,
+                )
+    finally:
+        runtime_engine.dispose()
+        _cleanup_pg_promotion(
+            pg_session_factory, pg_tenants,
+            invoice_id=invoice_id, extraction_id=extraction_id,
+            document_id=document_id,
+        )
+
+
+@pytest.mark.parametrize("authority_change", ["correction", "promotion"])
+def test_validation_and_authority_change_serialize_on_invoice_row(
+    pg_session_factory, pg_tenants, monkeypatch, authority_change,
+):
+    """A V1 validation cannot be reused to advance after V2 wins authority."""
+    assert TEST_DATABASE_URL is not None
+    invoice_id, extraction_id, document_id = _seed_pg_promotion(
+        pg_session_factory, pg_tenants, suffix=f"VALIDATION-{authority_change}-{uuid4()}"
+    )
+    with pg_session_factory.begin() as db:
+        establish_validated_tenant_context(db, pg_tenants.organization_a)
+        invoice = db.get(Invoice, invoice_id)
+        old_version_id = invoice.current_version_id
+        invoice.status = InvoiceStatus.VALIDATION_REQUIRED
+
+    concurrent_engine = create_engine(
+        TEST_DATABASE_URL, poolclass=QueuePool, pool_size=2, max_overflow=0,
+        pool_pre_ping=True,
+    )
+    concurrent_factory = sessionmaker(
+        bind=concurrent_engine, expire_on_commit=False, class_=Session,
+    )
+    validating = Event()
+    release_validation = Event()
+    changing = Event()
+    original_validate = invoice_service.validate_invoice
+
+    def paused_validation(db, invoice, version):
+        result = original_validate(db, invoice, version)
+        validating.set()
+        assert release_validation.wait(timeout=10)
+        return result
+
+    monkeypatch.setattr(invoice_service, "validate_invoice", paused_validation)
+
+    def validate():
+        with concurrent_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            row, _ = validate_and_persist_invoice(
+                db,
+                organization_id=pg_tenants.organization_a,
+                actor_user_id=pg_tenants.user_a,
+                invoice_id=invoice_id,
+            )
+            return row.id, row.source_invoice_version_id
+
+    def change_authority():
+        with concurrent_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            changing.set()
+            if authority_change == "correction":
+                update_invoice_after_review(
+                    db,
+                    organization_id=pg_tenants.organization_a,
+                    actor_user_id=pg_tenants.user_a,
+                    invoice_id=invoice_id,
+                    vendor_id=pg_tenants.vendor_a,
+                    invoice_number=f"PG-RACE-{uuid4()}",
+                    invoice_date=date(2026, 9, 25),
+                    currency="INR",
+                    subtotal=Decimal("100.00"),
+                    tax=Decimal("18.00"),
+                    total=Decimal("118.00"),
+                    reason="Concurrent correction after validation",
+                    expected_row_version=1,
+                )
+            else:
+                promote_extraction_candidate(
+                    db,
+                    organization_id=pg_tenants.organization_a,
+                    actor_user_id=pg_tenants.user_a,
+                    invoice_id=invoice_id,
+                    extraction_id=extraction_id,
+                    reason="Concurrent promotion after validation",
+                    expected_row_version=1,
+                )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            validation_future = executor.submit(validate)
+            assert validating.wait(timeout=10)
+            change_future = executor.submit(change_authority)
+            assert changing.wait(timeout=10)
+            with pytest.raises(FutureTimeoutError):
+                change_future.result(timeout=0.2)
+            release_validation.set()
+            validation_id, source_id = validation_future.result(timeout=10)
+            change_future.result(timeout=10)
+
+        with pg_session_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            invoice = db.get(Invoice, invoice_id)
+            historical = db.get(InvoiceValidation, validation_id)
+            assert source_id == old_version_id
+            assert invoice.current_version_id != old_version_id
+            assert validation_freshness(
+                historical, invoice.current_version_id
+            ) == FreshnessState.STALE
+            InvoiceWorkflowService(db).mark_ready_for_approval(
+                organization_id=pg_tenants.organization_a,
+                invoice_id=invoice_id,
+                actor_user_id=pg_tenants.user_a,
+            )
+            newest = db.scalar(
+                select(InvoiceValidation)
+                .where(InvoiceValidation.invoice_id == invoice_id)
+                .order_by(
+                    InvoiceValidation.performed_at.desc(), InvoiceValidation.id.desc()
+                )
+            )
+            assert newest.source_invoice_version_id == invoice.current_version_id
+            assert newest.id != validation_id
+    finally:
+        release_validation.set()
+        concurrent_engine.dispose()
+        with pg_session_factory.begin() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            validation_ids = select(InvoiceValidation.id).where(
+                InvoiceValidation.invoice_id == invoice_id
+            )
+            db.execute(delete(AuditEvent).where(
+                AuditEvent.entity_type == "invoice_validation",
+                AuditEvent.entity_id.in_(validation_ids),
+            ))
+            db.execute(delete(InvoiceValidation).where(
+                InvoiceValidation.invoice_id == invoice_id
+            ))
+        _cleanup_pg_promotion(
+            pg_session_factory, pg_tenants,
+            invoice_id=invoice_id,
+            extraction_id=extraction_id,
+            document_id=document_id,
+        )
 
 
 def test_concurrent_promotions_with_same_validator_serialize(

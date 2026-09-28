@@ -14,6 +14,7 @@ from app.domain.models import (
     AuditEvent,
     Invoice,
     InvoiceLineVersion,
+    InvoiceValidation,
     InvoiceVersion,
     LegalEntity,
     MembershipLegalEntityScope,
@@ -21,6 +22,41 @@ from app.domain.models import (
     Vendor,
 )
 from app.domain.permissions import PermissionCode as P
+from app.services.derived_result_freshness import FreshnessState, validation_freshness
+
+
+def test_correction_immediately_stales_prior_validation(
+    api_context, seeded_tenant, grant_permissions,
+):
+    seed = _seed_invoice(api_context, seeded_tenant)
+    _grant_correction(grant_permissions, seeded_tenant, P.INVOICE_PROCESS)
+    with api_context.session_factory.begin() as db:
+        old = InvoiceValidation(
+            organization_id=seeded_tenant.organization_one_id,
+            invoice_id=seed.invoice_id,
+            source_invoice_version_id=seed.version_id,
+            passed_checks=[], failed_checks=[], warnings=[],
+        )
+        db.add(old)
+        db.flush()
+        old_id = old.id
+    response = api_context.client.patch(
+        _url(seeded_tenant, seed.invoice_id),
+        headers=_headers(seeded_tenant), json=_payload(seed),
+    )
+    assert response.status_code == 200, response.json()
+    with api_context.session_factory() as db:
+        old = db.get(InvoiceValidation, old_id)
+        invoice = db.get(Invoice, seed.invoice_id)
+        assert old.source_invoice_version_id == seed.version_id
+        assert validation_freshness(old, invoice.current_version_id) == FreshnessState.STALE
+    history = api_context.client.get(
+        f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
+        f"/invoices/{seed.invoice_id}/validations",
+        headers=seeded_tenant.headers_for_one(),
+    )
+    assert history.status_code == 200
+    assert history.json()[0]["freshness_state"] == "STALE"
 
 
 @dataclass(frozen=True)
@@ -768,6 +804,9 @@ def test_validation_immediately_uses_corrected_version_not_legacy_facts(
         headers=seeded_tenant.headers_for_one(),
     )
     assert validated.status_code == 200
+    assert validated.json()["source_invoice_version_id"] == corrected.json()["current_version_id"]
+    assert validated.json()["authority_freshness_state"] == "CURRENT"
+    assert validated.json()["freshness_state"] == "RECHECK_REQUIRED"
     failed_codes = {item["code"] for item in validated.json()["failed_checks"]}
     assert {
         "invoice_number_present", "invoice_date_valid", "currency_present",

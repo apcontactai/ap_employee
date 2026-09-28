@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -11,11 +11,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import allowed_human_authorization_metadata, record_audit_event
-from app.domain.enums import DocumentSecurityStatus, DocumentSource, InvoiceStatus
+from app.domain.enums import (
+    DocumentSecurityStatus,
+    DocumentSource,
+    ExtractionFieldValueState,
+    ExtractionInputIntegrityStatus,
+    ExtractionRecordOrigin,
+    ExtractionStatus,
+    InvoiceStatus,
+)
 from app.domain.models import (
     Document,
     DocumentLink,
+    ExtractionField,
     Invoice,
+    InvoiceExtraction,
     InvoiceLineVersion,
     InvoiceValidation,
     InvoiceVersion,
@@ -24,12 +34,15 @@ from app.domain.models import (
 from app.domain.permissions import PermissionCode as P
 from app.services.errors import (
     AuthoritativeInvoiceStateError,
+    CandidatePromotionError,
     InvalidInvoiceStatusTransition,
+    NoCandidatePromotionChangesError,
     NoInvoiceCorrectionChangesError,
     ResourceNotFoundError,
     StaleInvoiceVersionError,
 )
 from app.services.authorization import TenantContext, require_legal_entity_scope
+from app.services.extraction_history import get_extraction_attempt
 from app.services.invoice_status import transition_invoice_status
 from app.storage.base import DocumentStorage
 from app.validation.invoice import (
@@ -37,6 +50,7 @@ from app.validation.invoice import (
     persist_validation_result,
     validate_invoice,
 )
+from app.validation.extraction import validate_extraction_candidate
 
 
 @dataclass(frozen=True)
@@ -286,6 +300,113 @@ def get_invoice(
     return invoice
 
 
+def _lock_invoice_for_authority_change(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_id: UUID,
+) -> Invoice:
+    invoice = db.scalar(
+        select(Invoice)
+        .where(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == organization_id,
+        )
+        .with_for_update()
+    )
+    if invoice is None:
+        raise ResourceNotFoundError(
+            "Invoice not found in this organization."
+        )
+    return invoice
+
+
+def _require_invoice_legal_entity_scope(
+    db: Session,
+    *,
+    invoice: Invoice,
+    organization_id: UUID,
+    actor_user_id: UUID,
+) -> None:
+    # NULL remains the accepted transitional organization-level state. A real
+    # legal entity always requires explicit active scope.
+    if invoice.legal_entity_id is not None:
+        require_legal_entity_scope(
+            db,
+            TenantContext(
+                organization_id=organization_id,
+                user_id=actor_user_id,
+            ),
+            invoice.legal_entity_id,
+        )
+
+
+def _load_current_invoice_version(
+    db: Session,
+    *,
+    invoice: Invoice,
+    organization_id: UUID,
+) -> InvoiceVersion:
+    current_version = None
+    if invoice.current_version_id is not None:
+        current_version = db.scalar(
+            select(InvoiceVersion).where(
+                InvoiceVersion.id == invoice.current_version_id,
+                InvoiceVersion.invoice_id == invoice.id,
+                InvoiceVersion.organization_id == organization_id,
+            )
+        )
+    return _require_current_invoice_version(invoice, current_version)
+
+
+def _load_invoice_version_lines(
+    db: Session,
+    *,
+    organization_id: UUID,
+    invoice_version_id: UUID,
+) -> list[InvoiceLineVersion]:
+    return list(
+        db.scalars(
+            select(InvoiceLineVersion)
+            .where(
+                InvoiceLineVersion.organization_id == organization_id,
+                InvoiceLineVersion.invoice_version_id == invoice_version_id,
+            )
+            .order_by(
+                InvoiceLineVersion.line_position,
+                InvoiceLineVersion.id,
+            )
+        )
+    )
+
+
+def _copy_invoice_version_lines(
+    db: Session,
+    *,
+    organization_id: UUID,
+    target_version_id: UUID,
+    source_lines: list[InvoiceLineVersion],
+) -> None:
+    for line in source_lines:
+        db.add(
+            InvoiceLineVersion(
+                organization_id=organization_id,
+                invoice_version_id=target_version_id,
+                line_position=line.line_position,
+                description=line.description,
+                item_reference=line.item_reference,
+                hsn_sac=line.hsn_sac,
+                quantity=line.quantity,
+                unit=line.unit,
+                unit_price=line.unit_price,
+                discount_amount=line.discount_amount,
+                taxable_amount=line.taxable_amount,
+                tax_amount=line.tax_amount,
+                line_total=line.line_total,
+            )
+        )
+
+
 def update_invoice_after_review(
     db: Session,
     *,
@@ -319,43 +440,21 @@ def update_invoice_after_review(
     """
 
     try:
-        invoice = db.scalar(
-            select(Invoice)
-            .where(
-                Invoice.id == invoice_id,
-                Invoice.organization_id == organization_id,
-            )
-            .with_for_update()
+        invoice = _lock_invoice_for_authority_change(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
         )
-        if invoice is None:
-            raise ResourceNotFoundError(
-                "Invoice not found in this organization."
-            )
-
-        # A NULL legal entity is an intentional transitional organization-level
-        # state. A real legal entity always requires explicit active scope.
-        if invoice.legal_entity_id is not None:
-            require_legal_entity_scope(
-                db,
-                TenantContext(
-                    organization_id=organization_id,
-                    user_id=actor_user_id,
-                ),
-                invoice.legal_entity_id,
-            )
-
-        current_version = None
-        if invoice.current_version_id is not None:
-            current_version = db.scalar(
-                select(InvoiceVersion).where(
-                    InvoiceVersion.id == invoice.current_version_id,
-                    InvoiceVersion.invoice_id == invoice.id,
-                    InvoiceVersion.organization_id == organization_id,
-                )
-            )
-        current_version = _require_current_invoice_version(
-            invoice,
-            current_version,
+        _require_invoice_legal_entity_scope(
+            db,
+            invoice=invoice,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+        )
+        current_version = _load_current_invoice_version(
+            db,
+            invoice=invoice,
+            organization_id=organization_id,
         )
 
         if invoice.row_version != expected_row_version:
@@ -403,18 +502,10 @@ def update_invoice_after_review(
                 "Correction does not change authoritative invoice facts."
             )
 
-        current_lines = list(
-            db.scalars(
-                select(InvoiceLineVersion)
-                .where(
-                    InvoiceLineVersion.organization_id == organization_id,
-                    InvoiceLineVersion.invoice_version_id == current_version.id,
-                )
-                .order_by(
-                    InvoiceLineVersion.line_position,
-                    InvoiceLineVersion.id,
-                )
-            )
+        current_lines = _load_invoice_version_lines(
+            db,
+            organization_id=organization_id,
+            invoice_version_id=current_version.id,
         )
 
         previous_row_version = invoice.row_version
@@ -439,24 +530,12 @@ def update_invoice_after_review(
         db.add(new_version)
         db.flush()
 
-        for line in current_lines:
-            db.add(
-                InvoiceLineVersion(
-                    organization_id=organization_id,
-                    invoice_version_id=new_version.id,
-                    line_position=line.line_position,
-                    description=line.description,
-                    item_reference=line.item_reference,
-                    hsn_sac=line.hsn_sac,
-                    quantity=line.quantity,
-                    unit=line.unit,
-                    unit_price=line.unit_price,
-                    discount_amount=line.discount_amount,
-                    taxable_amount=line.taxable_amount,
-                    tax_amount=line.tax_amount,
-                    line_total=line.line_total,
-                )
-            )
+        _copy_invoice_version_lines(
+            db,
+            organization_id=organization_id,
+            target_version_id=new_version.id,
+            source_lines=current_lines,
+        )
 
         invoice.current_version_id = new_version.id
         invoice.row_version = previous_row_version + 1
@@ -494,6 +573,326 @@ def update_invoice_after_review(
     except Exception:
         db.rollback()
         raise
+
+
+_PROMOTION_FIELD_NAMES = frozenset({
+    "vendor_name",
+    "invoice_number",
+    "invoice_date",
+    "currency",
+    "subtotal",
+    "tax",
+    "total",
+})
+_PROMOTION_REQUIRED_PRESENT_FIELDS = frozenset({
+    "vendor_name",
+    "invoice_number",
+    "invoice_date",
+    "currency",
+    "total",
+})
+_PROMOTION_NULLABLE_NOT_OBSERVED_FIELDS = frozenset({"subtotal", "tax"})
+_PROMOTION_ALLOWED_STATUSES = frozenset({
+    InvoiceStatus.PROCESSING,
+    InvoiceStatus.NEEDS_REVIEW,
+    InvoiceStatus.VALIDATION_REQUIRED,
+    InvoiceStatus.VALIDATED,
+})
+_PROMOTION_INTEGRITY_STATUSES = frozenset({
+    ExtractionInputIntegrityStatus.HASH_VERIFIED,
+    ExtractionInputIntegrityStatus.LEGACY_SIZE_VERIFIED,
+})
+_MAX_NUMERIC_18_2 = Decimal("9999999999999999.99")
+
+
+def promote_extraction_candidate(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID,
+    invoice_id: UUID,
+    extraction_id: UUID,
+    reason: str,
+    expected_row_version: int,
+) -> InvoiceReadProjection:
+    """Accept one immutable extraction candidate as authoritative N+1.
+
+    This records a human authority decision. It does not assert that the AI or
+    evidence was automatically proven correct, and it never mutates the source
+    attempt, historical invoice versions, or legacy Invoice business columns.
+    """
+
+    try:
+        invoice = _lock_invoice_for_authority_change(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+        )
+
+        # Scope denial precedes current-authority, concurrency, and candidate
+        # inspection so those facts are not disclosed outside legal scope.
+        _require_invoice_legal_entity_scope(
+            db,
+            invoice=invoice,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+        )
+
+        current_version = _load_current_invoice_version(
+            db,
+            invoice=invoice,
+            organization_id=organization_id,
+        )
+        if invoice.row_version != expected_row_version:
+            raise StaleInvoiceVersionError(
+                "Invoice has changed since the supplied version was read."
+            )
+        if invoice.status not in _PROMOTION_ALLOWED_STATUSES:
+            raise InvalidInvoiceStatusTransition(
+                "An extraction candidate can only be promoted during "
+                "processing, review, or validation states."
+            )
+
+        extraction = get_extraction_attempt(
+            db,
+            organization_id=organization_id,
+            invoice_id=invoice_id,
+            extraction_id=extraction_id,
+        )
+        if (
+            extraction.record_origin != ExtractionRecordOrigin.LIVE_EXTRACTION
+            or extraction.status != ExtractionStatus.COMPLETED
+            or extraction.input_integrity_status not in _PROMOTION_INTEGRITY_STATUSES
+        ):
+            raise CandidatePromotionError(
+                "Extraction attempt is not eligible for authoritative promotion."
+            )
+        link_exists = db.scalar(
+            select(DocumentLink.id).where(
+                DocumentLink.organization_id == organization_id,
+                DocumentLink.invoice_id == invoice_id,
+                DocumentLink.document_id == extraction.document_id,
+            )
+        )
+        if link_exists is None:
+            raise CandidatePromotionError(
+                "Extraction evidence is not linked to the target invoice."
+            )
+
+        already_promoted = db.scalar(
+            select(InvoiceVersion.id).where(
+                InvoiceVersion.source_extraction_id == extraction.id,
+            )
+        )
+        if already_promoted is not None:
+            raise CandidatePromotionError(
+                "Extraction candidate has already caused an authoritative version."
+            )
+
+        candidate_values = _candidate_values_for_promotion(extraction.fields)
+        validation = validate_extraction_candidate(candidate_values)
+        if not validation.is_valid:
+            raise CandidatePromotionError(
+                "Extraction candidate failed deterministic validation."
+            )
+        proposed_values = _authoritative_values_from_candidate(candidate_values)
+
+        changed_fields = sorted(
+            field_name
+            for field_name, proposed_value in proposed_values.items()
+            if getattr(current_version, field_name) != proposed_value
+        )
+        if not changed_fields:
+            raise NoCandidatePromotionChangesError(
+                "Promotion does not change authoritative invoice facts."
+            )
+
+        current_lines = _load_invoice_version_lines(
+            db,
+            organization_id=organization_id,
+            invoice_version_id=current_version.id,
+        )
+        normalized_reason = reason.strip()
+        previous_row_version = invoice.row_version
+        new_version = InvoiceVersion(
+            organization_id=organization_id,
+            invoice_id=invoice.id,
+            version_number=current_version.version_number + 1,
+            supersedes_version_id=current_version.id,
+            origin="PROMOTION",
+            vendor_id=current_version.vendor_id,
+            invoice_number=proposed_values["invoice_number"],
+            invoice_date=proposed_values["invoice_date"],
+            currency=proposed_values["currency"],
+            subtotal=proposed_values["subtotal"],
+            tax=proposed_values["tax"],
+            total=proposed_values["total"],
+            source_recorded_at=None,
+            source_extraction_id=extraction.id,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=actor_user_id,
+            reason=normalized_reason,
+        )
+        db.add(new_version)
+        db.flush()
+
+        _copy_invoice_version_lines(
+            db,
+            organization_id=organization_id,
+            target_version_id=new_version.id,
+            source_lines=current_lines,
+        )
+
+        invoice.current_version_id = new_version.id
+        invoice.row_version = previous_row_version + 1
+
+        record_audit_event(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            event_type="invoice.extraction_candidate_promoted",
+            entity_type="invoice",
+            entity_id=invoice.id,
+            metadata={
+                "source_extraction_id": str(extraction.id),
+                "source_document_id": str(extraction.document_id),
+                "previous_version_id": str(current_version.id),
+                "new_version_id": str(new_version.id),
+                "previous_version_number": current_version.version_number,
+                "new_version_number": new_version.version_number,
+                "previous_row_version": previous_row_version,
+                "new_row_version": invoice.row_version,
+                "changed_fields": changed_fields,
+                "copied_line_count": len(current_lines),
+                "reason": normalized_reason,
+                "legal_entity_id": (
+                    str(invoice.legal_entity_id)
+                    if invoice.legal_entity_id is not None
+                    else None
+                ),
+                **allowed_human_authorization_metadata(
+                    P.INVOICE_CORRECT,
+                    P.DOCUMENT_READ,
+                ),
+            },
+        )
+
+        db.flush()
+        result = _to_invoice_read_projection(invoice, new_version)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+
+
+def _candidate_values_for_promotion(
+    fields: list[ExtractionField],
+) -> dict[str, object]:
+    by_name = {field.field_name: field for field in fields}
+    if set(by_name) != _PROMOTION_FIELD_NAMES or len(fields) != len(by_name):
+        raise CandidatePromotionError(
+            "Extraction candidate does not contain the complete field contract."
+        )
+
+    values: dict[str, object] = {}
+    for field_name in sorted(_PROMOTION_FIELD_NAMES):
+        field = by_name[field_name]
+        if field.value_state == ExtractionFieldValueState.LEGACY_UNKNOWN:
+            raise CandidatePromotionError(
+                "Legacy-unknown candidate fields cannot be promoted."
+            )
+        if field.value_state == ExtractionFieldValueState.NOT_OBSERVED:
+            if field_name not in _PROMOTION_NULLABLE_NOT_OBSERVED_FIELDS:
+                raise CandidatePromotionError(
+                    "Required candidate fields must be present for promotion."
+                )
+            values[field_name] = None
+            continue
+        if (
+            field.value_state != ExtractionFieldValueState.PRESENT
+            or field.normalized_value_json is None
+        ):
+            raise CandidatePromotionError(
+                "Extraction candidate field state is not promotable."
+            )
+        values[field_name] = field.normalized_value_json
+
+    if any(values[name] is None for name in _PROMOTION_REQUIRED_PRESENT_FIELDS):
+        raise CandidatePromotionError(
+            "Required candidate fields must be present for promotion."
+        )
+    return values
+
+
+def _authoritative_values_from_candidate(
+    values: dict[str, object],
+) -> dict[str, object]:
+    invoice_number = values["invoice_number"]
+    invoice_date_value = values["invoice_date"]
+    currency = values["currency"]
+    if not isinstance(invoice_number, str) or not isinstance(invoice_date_value, str):
+        raise CandidatePromotionError(
+            "Extraction candidate values cannot be represented authoritatively."
+        )
+    if not isinstance(currency, str):
+        raise CandidatePromotionError(
+            "Extraction candidate values cannot be represented authoritatively."
+        )
+
+    normalized_invoice_number = invoice_number.strip()
+    normalized_currency = currency.strip().upper()
+    if not normalized_invoice_number or len(normalized_invoice_number) > 128:
+        raise CandidatePromotionError(
+            "Candidate invoice number exceeds authoritative storage bounds."
+        )
+    if len(normalized_currency) != 3:
+        raise CandidatePromotionError(
+            "Candidate currency cannot be represented authoritatively."
+        )
+    try:
+        normalized_invoice_date = date.fromisoformat(invoice_date_value)
+    except ValueError as error:
+        raise CandidatePromotionError(
+            "Candidate invoice date cannot be represented authoritatively."
+        ) from error
+
+    return {
+        "invoice_number": normalized_invoice_number,
+        "invoice_date": normalized_invoice_date,
+        "currency": normalized_currency,
+        "subtotal": _numeric_18_2(values["subtotal"], field_name="subtotal"),
+        "tax": _numeric_18_2(values["tax"], field_name="tax"),
+        "total": _numeric_18_2(values["total"], field_name="total"),
+    }
+
+
+def _numeric_18_2(value: object, *, field_name: str) -> Decimal | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise CandidatePromotionError(
+            f"Candidate {field_name} cannot be represented authoritatively."
+        )
+    try:
+        amount = Decimal(value.strip())
+        with localcontext() as context:
+            context.prec = 40
+            stored = amount.quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError) as error:
+        raise CandidatePromotionError(
+            f"Candidate {field_name} cannot be represented authoritatively."
+        ) from error
+    if (
+        not amount.is_finite()
+        or amount < 0
+        or amount > _MAX_NUMERIC_18_2
+        or amount != stored
+    ):
+        raise CandidatePromotionError(
+            f"Candidate {field_name} cannot be represented exactly as NUMERIC(18,2)."
+        )
+    return stored
 
 
 def attach_document(

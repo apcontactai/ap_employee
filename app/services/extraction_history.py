@@ -58,6 +58,7 @@ class InvoiceExtractionProjection:
     input_integrity_status: ExtractionInputIntegrityStatus
     failure_stage: ExtractionFailureStage | None
     failure_code: str | None
+    promoted_invoice_version_id: UUID | None
     extracted_data: dict[str, object] | None
     error_message: str | None
     metadata_json: dict[str, object] | None
@@ -72,7 +73,8 @@ def attempt_query() -> Select[tuple[InvoiceExtraction]]:
     return select(InvoiceExtraction).options(
         selectinload(InvoiceExtraction.fields).selectinload(
             ExtractionField.evidence_anchors
-        )
+        ),
+        selectinload(InvoiceExtraction.promoted_invoice_version),
     )
 
 
@@ -258,6 +260,11 @@ def to_extraction_projection(
         input_integrity_status=extraction.input_integrity_status,
         failure_stage=extraction.failure_stage,
         failure_code=extraction.failure_code,
+        promoted_invoice_version_id=(
+            extraction.promoted_invoice_version.id
+            if extraction.promoted_invoice_version is not None
+            else None
+        ),
         extracted_data=extracted_data,
         error_message=error_message,
         metadata_json=metadata or None,

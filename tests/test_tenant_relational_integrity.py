@@ -16,6 +16,7 @@ COMPOSITE_TENANT_CONSTRAINTS = {
         "fk_invoice_versions_invoice_organization",
         "fk_invoice_versions_vendor_organization",
         "fk_invoice_versions_supersedes_same_invoice",
+        "fk_invoice_versions_source_extraction_same_invoice",
     },
     "invoice_line_versions": {
         "fk_invoice_line_versions_version_organization",

@@ -18,6 +18,13 @@ _MATERIAL_ACTION_SPECS = {
     "invoice.approve": ("invoice", (PermissionCode.APPROVAL_DECIDE.value,)),
     "invoice.complete": ("invoice", (PermissionCode.INVOICE_COMPLETE.value,)),
     "invoice.correct": ("invoice", (PermissionCode.INVOICE_CORRECT.value,)),
+    "invoice.promote_candidate": (
+        "invoice",
+        (
+            PermissionCode.DOCUMENT_READ.value,
+            PermissionCode.INVOICE_CORRECT.value,
+        ),
+    ),
     "vendor.create": ("vendor", (PermissionCode.VENDOR_CREATE.value,)),
 }
 _MATERIAL_DENIAL_REASONS = frozenset({

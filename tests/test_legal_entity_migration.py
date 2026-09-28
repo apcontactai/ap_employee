@@ -109,7 +109,7 @@ def test_migration_preserves_existing_identity_data_and_matches_orm():
 
 def test_postgresql_offline_sql_has_composite_tenant_constraints(monkeypatch):
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0016_m2_immutable_extraction_attempts"]
+    assert script.get_heads() == ["0017_m2_candidate_promotion_provenance"]
     assert (
         script.get_revision("0012_legal_entity_authority").down_revision
         == "0011_oidc_login_transactions"

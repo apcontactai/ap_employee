@@ -133,6 +133,12 @@ ROUTES = [
     ("GET", "/invoices/{invoice}/extraction", [P.DOCUMENT_READ], 404),
     ("GET", "/invoices/{invoice}/extractions", [P.DOCUMENT_READ], 404),
     ("GET", "/invoices/{invoice}/extractions/{extraction}", [P.DOCUMENT_READ], 404),
+    (
+        "POST",
+        "/invoices/{invoice}/extractions/{extraction}/promote",
+        [P.INVOICE_CORRECT, P.DOCUMENT_READ],
+        404,
+    ),
     ("POST", "/invoices/{invoice}/documents/{document}/extract", [P.INVOICE_PROCESS, P.DOCUMENT_READ], 404),
     ("POST", "/invoices/{invoice}/workflow/process", [P.INVOICE_PROCESS, P.DOCUMENT_READ], 404),
     ("POST", "/invoices/{invoice}/validate", [P.INVOICE_PROCESS], 404),
@@ -151,6 +157,14 @@ MATERIAL_ROUTE_DENIALS = {
         "PATCH",
         "/invoices/{invoice}/review",
     ): ("invoice.correct", P.INVOICE_CORRECT, "invoice"),
+    (
+        "POST",
+        "/invoices/{invoice}/extractions/{extraction}/promote",
+    ): (
+        "invoice.promote_candidate",
+        (P.INVOICE_CORRECT, P.DOCUMENT_READ),
+        "invoice",
+    ),
     (
         "POST",
         "/invoices/{invoice}/workflow/approve",
@@ -187,6 +201,8 @@ def test_route_permission_and_denial_before_side_effects(
             "total": None,
             "reason": "Review needed",
         }
+    elif path.endswith("/promote"):
+        kwargs["json"] = {"reason": "Accept candidate"}
     else:
         kwargs["json"] = {"vendor_id": str(vendor), "name": "Test vendor", "reason": "Review needed"}
     calls = []
@@ -202,7 +218,7 @@ def test_route_permission_and_denial_before_side_effects(
                     if include_audit_events or table.name != "audit_events"}
     def request():
         headers = seeded_tenant.headers_for_one()
-        if path.endswith("/review"):
+        if path.endswith("/review") or path.endswith("/promote"):
             headers = {**headers, "If-Match": '"1"'}
         return api_context.client.request(method, target, headers=headers, **kwargs)
     before_all = snapshot()
@@ -228,6 +244,11 @@ def test_route_permission_and_denial_before_side_effects(
         assert snapshot() == before_all
     else:
         action, required_permission, entity_type = material
+        required_permissions = (
+            required_permission
+            if isinstance(required_permission, tuple)
+            else (required_permission,)
+        )
         assert len(denial_events) == 1
         event = denial_events[0]
         assert event.organization_id == seeded_tenant.organization_one_id
@@ -238,7 +259,9 @@ def test_route_permission_and_denial_before_side_effects(
             "action": action,
             "authorization": {
                 "decision": "DENIED",
-                "required_permissions": [required_permission.value],
+                "required_permissions": sorted(
+                    permission.value for permission in required_permissions
+                ),
                 "reason": "required_permission_not_granted",
             },
             "attempted_target": {
@@ -257,9 +280,13 @@ def test_route_permission_and_denial_before_side_effects(
         assert snapshot()["audit_events"] == before_all["audit_events"] + 1
     if len(codes) > 1:
         grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, codes[0])
-        before = snapshot()
+        before = snapshot(include_audit_events=False)
+        before_audit_count = snapshot()["audit_events"]
         assert request().status_code == 403
-        assert snapshot() == before and calls == []
+        assert snapshot(include_audit_events=False) == before and calls == []
+        assert snapshot()["audit_events"] == before_audit_count + (
+            1 if material is not None else 0
+        )
         grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, *codes[1:])
     else:
         grant_permissions(seeded_tenant.user_one_id, seeded_tenant.organization_one_id, *codes)

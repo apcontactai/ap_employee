@@ -93,6 +93,22 @@ class InvoiceReviewUpdate(BaseModel):
         return normalized
 
 
+class InvoiceCandidatePromotionRequest(BaseModel):
+    """Explicit human acceptance of one immutable extraction candidate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Promotion reason cannot be blank.")
+        return normalized
+
+
 class WorkflowExceptionRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
@@ -197,6 +213,7 @@ class InvoiceExtractionRead(BaseModel):
     input_integrity_status: ExtractionInputIntegrityStatus
     failure_stage: ExtractionFailureStage | None
     failure_code: str | None
+    promoted_invoice_version_id: UUID | None
     extracted_data: dict[str, object] | None
     error_message: str | None
     metadata_json: dict[str, object] | None

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import os
 from threading import Barrier
@@ -29,10 +29,23 @@ from app.api.identity import HumanPrincipal
 from app.audit.service import persist_material_authorization_denial
 from app.core.config import get_settings
 from app.db.session import establish_validated_tenant_context
-from app.domain.enums import InvoiceStatus, MembershipStatus
+from app.domain.enums import (
+    DocumentSecurityStatus,
+    DocumentSource,
+    ExtractionFieldValueState,
+    ExtractionInputIntegrityStatus,
+    ExtractionRecordOrigin,
+    ExtractionStatus,
+    InvoiceStatus,
+    MembershipStatus,
+)
 from app.domain.models import (
     AuditEvent,
+    Document,
+    DocumentLink,
+    ExtractionField,
     Invoice,
+    InvoiceExtraction,
     InvoiceLineVersion,
     InvoiceVersion,
     Organization,
@@ -45,6 +58,7 @@ from app.services.errors import StaleInvoiceVersionError
 from app.services.invoice import (
     create_invoice,
     list_invoices,
+    promote_extraction_candidate,
     update_invoice_after_review,
 )
 from app.services.vendor import create_vendor
@@ -613,3 +627,318 @@ def test_concurrent_corrections_serialize_and_history_remains_append_only(
                 )
             )
             db.execute(delete(Invoice).where(Invoice.id == invoice_id))
+
+
+def _seed_pg_promotion(pg_session_factory, pg_tenants, *, suffix: str):
+    with pg_session_factory() as db:
+        establish_validated_tenant_context(db, pg_tenants.organization_a)
+        invoice = create_invoice(
+            db,
+            organization_id=pg_tenants.organization_a,
+            actor_user_id=pg_tenants.user_a,
+            vendor_id=pg_tenants.vendor_a,
+            invoice_number=f"PG-PROMOTION-{suffix}-V1",
+            invoice_date=date(2026, 9, 25),
+            currency="INR",
+            subtotal=Decimal("100.00"),
+            tax=Decimal("18.00"),
+            total=Decimal("118.00"),
+        )
+        invoice_id = invoice.id
+        invoice.status = InvoiceStatus.NEEDS_REVIEW
+        document = Document(
+            organization_id=pg_tenants.organization_a,
+            original_filename=f"promotion-{suffix}.pdf",
+            content_type="application/pdf",
+            size_bytes=1,
+            storage_reference=f"promotion/{uuid4()}",
+            content_sha256="a" * 64,
+            source=DocumentSource.MANUAL_UPLOAD,
+            security_status=DocumentSecurityStatus.UNASSESSED,
+            created_by_actor_type="HUMAN",
+            created_by_user_id=pg_tenants.user_a,
+        )
+        db.add(document)
+        db.flush()
+        db.add(
+            DocumentLink(
+                organization_id=pg_tenants.organization_a,
+                document_id=document.id,
+                invoice_id=invoice_id,
+                created_by_actor_type="HUMAN",
+                created_by_user_id=pg_tenants.user_a,
+            )
+        )
+        db.flush()
+        now = datetime.now(timezone.utc)
+        extraction = InvoiceExtraction(
+            organization_id=pg_tenants.organization_a,
+            invoice_id=invoice_id,
+            document_id=document.id,
+            status=ExtractionStatus.PROCESSING,
+            provider="fake",
+            model_name="fake-v1",
+            record_origin=ExtractionRecordOrigin.LIVE_EXTRACTION,
+            requested_by_actor_type="HUMAN",
+            requested_by_user_id=pg_tenants.user_a,
+            extractor_version="invoice-header-v1",
+            input_integrity_status=ExtractionInputIntegrityStatus.NOT_RECORDED,
+            started_at=now,
+        )
+        db.add(extraction)
+        db.flush()
+        values = {
+            "vendor_name": "Observed vendor",
+            "invoice_number": f"PG-PROMOTION-{suffix}-V2",
+            "invoice_date": "2026-09-25",
+            "currency": "INR",
+            "subtotal": "200.00",
+            "tax": "36.00",
+            "total": "236.00",
+        }
+        for name, value in values.items():
+            db.add(
+                ExtractionField(
+                    organization_id=pg_tenants.organization_a,
+                    extraction_id=extraction.id,
+                    field_name=name,
+                    value_state=ExtractionFieldValueState.PRESENT,
+                    normalized_value_json=value,
+                )
+            )
+        db.flush()
+        extraction.status = ExtractionStatus.COMPLETED
+        extraction.input_integrity_status = ExtractionInputIntegrityStatus.HASH_VERIFIED
+        extraction.validation_result_json = {"is_valid": True}
+        extraction.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        return invoice_id, extraction.id, document.id
+
+
+def _runtime_promotion_factory(postgresql_engine):
+    if TEST_RUNTIME_DATABASE_URL is None:
+        pytest.skip("TEST_RUNTIME_DATABASE_URL is unavailable.")
+    assert TEST_DATABASE_URL is not None
+    migration_url = make_url(TEST_DATABASE_URL)
+    runtime_url = make_url(TEST_RUNTIME_DATABASE_URL)
+    assert runtime_url.get_backend_name() == "postgresql"
+    assert runtime_url.database == migration_url.database
+    assert runtime_url.host == migration_url.host
+    assert runtime_url.port == migration_url.port
+    assert runtime_url.username == "ap_employee_user"
+    assert runtime_url.database not in {
+        None, "ap_employee", "postgres", "template0", "template1",
+    }
+    with postgresql_engine.begin() as connection:
+        connection.execute(
+            text(
+                "GRANT SELECT ON TABLE invoices, vendors, users, audit_events "
+                "TO ap_employee_user"
+            )
+        )
+        connection.execute(text("GRANT UPDATE ON TABLE invoices TO ap_employee_user"))
+        connection.execute(text("GRANT INSERT ON TABLE audit_events TO ap_employee_user"))
+    engine = create_engine(
+        TEST_RUNTIME_DATABASE_URL,
+        poolclass=QueuePool,
+        pool_size=2,
+        max_overflow=0,
+        pool_pre_ping=True,
+    )
+    return engine, sessionmaker(
+        bind=engine,
+        expire_on_commit=False,
+        class_=Session,
+    )
+
+
+def _cleanup_pg_promotion(
+    pg_session_factory,
+    pg_tenants,
+    *,
+    invoice_id: UUID,
+    extraction_id: UUID,
+    document_id: UUID,
+) -> None:
+    with pg_session_factory.begin() as db:
+        establish_validated_tenant_context(db, pg_tenants.organization_a)
+        db.execute(
+            update(Invoice)
+            .where(Invoice.id == invoice_id)
+            .values(current_version_id=None, row_version=1)
+        )
+        version_ids = select(InvoiceVersion.id).where(
+            InvoiceVersion.invoice_id == invoice_id
+        )
+        db.execute(
+            delete(InvoiceLineVersion).where(
+                InvoiceLineVersion.invoice_version_id.in_(version_ids)
+            )
+        )
+        db.execute(delete(InvoiceVersion).where(InvoiceVersion.invoice_id == invoice_id))
+        db.execute(text("ALTER TABLE extraction_fields DISABLE TRIGGER USER"))
+        db.execute(text("ALTER TABLE invoice_extractions DISABLE TRIGGER USER"))
+        db.execute(
+            delete(ExtractionField).where(ExtractionField.extraction_id == extraction_id)
+        )
+        db.execute(
+            delete(InvoiceExtraction).where(InvoiceExtraction.id == extraction_id)
+        )
+        db.execute(text("ALTER TABLE invoice_extractions ENABLE TRIGGER USER"))
+        db.execute(text("ALTER TABLE extraction_fields ENABLE TRIGGER USER"))
+        db.execute(
+            delete(DocumentLink).where(
+                DocumentLink.document_id == document_id,
+                DocumentLink.invoice_id == invoice_id,
+            )
+        )
+        db.execute(delete(Document).where(Document.id == document_id))
+        db.execute(delete(AuditEvent).where(AuditEvent.entity_id == invoice_id))
+        db.execute(delete(Invoice).where(Invoice.id == invoice_id))
+
+
+def test_concurrent_promotions_with_same_validator_serialize(
+    postgresql_engine,
+    pg_session_factory,
+    pg_tenants,
+):
+    if TEST_RUNTIME_DATABASE_URL is None:
+        pytest.skip("TEST_RUNTIME_DATABASE_URL is unavailable.")
+    invoice_id, extraction_id, document_id = _seed_pg_promotion(
+        pg_session_factory, pg_tenants, suffix="PROMOTE"
+    )
+    runtime_engine, runtime_factory = _runtime_promotion_factory(postgresql_engine)
+    barrier = Barrier(2)
+
+    def attempt(reason: str) -> str:
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            barrier.wait(timeout=10)
+            try:
+                promote_extraction_candidate(
+                    db,
+                    organization_id=pg_tenants.organization_a,
+                    actor_user_id=pg_tenants.user_a,
+                    invoice_id=invoice_id,
+                    extraction_id=extraction_id,
+                    reason=reason,
+                    expected_row_version=1,
+                )
+                return "success"
+            except StaleInvoiceVersionError:
+                return "stale"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(attempt, ("Accept A", "Accept B")))
+        assert sorted(results) == ["stale", "success"]
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            invoice = db.get(Invoice, invoice_id)
+            versions = list(
+                db.scalars(
+                    select(InvoiceVersion).where(InvoiceVersion.invoice_id == invoice_id)
+                )
+            )
+            promoted = [version for version in versions if version.origin == "PROMOTION"]
+            assert len(versions) == 2
+            assert len(promoted) == 1
+            assert promoted[0].source_extraction_id == extraction_id
+            assert invoice.current_version_id == promoted[0].id
+            assert invoice.row_version == 2
+    finally:
+        runtime_engine.dispose()
+        _cleanup_pg_promotion(
+            pg_session_factory,
+            pg_tenants,
+            invoice_id=invoice_id,
+            extraction_id=extraction_id,
+            document_id=document_id,
+        )
+
+
+def test_promotion_and_correction_share_one_serialized_authority_stream(
+    postgresql_engine,
+    pg_session_factory,
+    pg_tenants,
+):
+    if TEST_RUNTIME_DATABASE_URL is None:
+        pytest.skip("TEST_RUNTIME_DATABASE_URL is unavailable.")
+    invoice_id, extraction_id, document_id = _seed_pg_promotion(
+        pg_session_factory, pg_tenants, suffix="MIXED"
+    )
+    runtime_engine, runtime_factory = _runtime_promotion_factory(postgresql_engine)
+    barrier = Barrier(2)
+
+    def promote() -> str:
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            barrier.wait(timeout=10)
+            try:
+                promote_extraction_candidate(
+                    db,
+                    organization_id=pg_tenants.organization_a,
+                    actor_user_id=pg_tenants.user_a,
+                    invoice_id=invoice_id,
+                    extraction_id=extraction_id,
+                    reason="Concurrent promotion",
+                    expected_row_version=1,
+                )
+                return "promotion"
+            except StaleInvoiceVersionError:
+                return "stale"
+
+    def correct() -> str:
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            barrier.wait(timeout=10)
+            try:
+                update_invoice_after_review(
+                    db,
+                    organization_id=pg_tenants.organization_a,
+                    actor_user_id=pg_tenants.user_a,
+                    invoice_id=invoice_id,
+                    vendor_id=pg_tenants.vendor_a,
+                    invoice_number="PG-MIXED-CORRECTION",
+                    invoice_date=date(2026, 9, 25),
+                    currency="INR",
+                    subtotal=Decimal("300.00"),
+                    tax=Decimal("54.00"),
+                    total=Decimal("354.00"),
+                    reason="Concurrent correction",
+                    expected_row_version=1,
+                )
+                return "correction"
+            except StaleInvoiceVersionError:
+                return "stale"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            promotion_future = executor.submit(promote)
+            correction_future = executor.submit(correct)
+            results = [promotion_future.result(), correction_future.result()]
+        assert results.count("stale") == 1
+        assert len(set(results) & {"promotion", "correction"}) == 1
+        with runtime_factory() as db:
+            establish_validated_tenant_context(db, pg_tenants.organization_a)
+            invoice = db.get(Invoice, invoice_id)
+            versions = list(
+                db.scalars(
+                    select(InvoiceVersion)
+                    .where(InvoiceVersion.invoice_id == invoice_id)
+                    .order_by(InvoiceVersion.version_number)
+                )
+            )
+            assert len(versions) == 2
+            assert invoice.row_version == 2
+            assert invoice.current_version_id == versions[1].id
+            assert versions[1].origin in {"PROMOTION", "HUMAN_CORRECTION"}
+    finally:
+        runtime_engine.dispose()
+        _cleanup_pg_promotion(
+            pg_session_factory,
+            pg_tenants,
+            invoice_id=invoice_id,
+            extraction_id=extraction_id,
+            document_id=document_id,
+        )

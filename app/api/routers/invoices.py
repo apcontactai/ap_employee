@@ -27,6 +27,7 @@ from app.api.deps import (
 from app.domain.permissions import PermissionCode as P
 from app.db.session import get_audit_db, get_db
 from app.schemas.invoice import (
+    InvoiceCandidatePromotionRequest,
     InvoiceCreate,
     InvoiceDocumentRead,
     InvoiceExtractionRead,
@@ -37,7 +38,9 @@ from app.schemas.invoice import (
 )
 from app.services.errors import (
     AuthoritativeInvoiceStateError,
+    CandidatePromotionError,
     InvalidInvoiceStatusTransition,
+    NoCandidatePromotionChangesError,
     NoInvoiceCorrectionChangesError,
     ResourceNotFoundError,
     StaleInvoiceVersionError,
@@ -59,6 +62,7 @@ from app.services.invoice import (
     get_latest_invoice_document,
     get_invoice_read,
     list_invoices,
+    promote_extraction_candidate,
     update_invoice_after_review,
     validate_and_persist_invoice,
 )
@@ -433,6 +437,86 @@ def get_invoice_extraction_endpoint(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Operation is not authorized.",
+        ) from error
+
+
+@router.post(
+    "/{invoice_id}/extractions/{extraction_id}/promote",
+    response_model=InvoiceRead,
+)
+def promote_invoice_extraction_candidate_endpoint(
+    organization_id: UUID,
+    invoice_id: UUID,
+    extraction_id: UUID,
+    payload: InvoiceCandidatePromotionRequest,
+    response: Response,
+    tenant: Annotated[
+        TenantContext,
+        Depends(
+            require_material_permissions(
+                P.INVOICE_CORRECT,
+                P.DOCUMENT_READ,
+                action="invoice.promote_candidate",
+                attempted_entity_type="invoice",
+                attempted_entity_id_parameter="invoice_id",
+            )
+        ),
+    ],
+    if_match: Annotated[list[str] | None, Header(alias="If-Match")] = None,
+    db: Session = Depends(get_db),
+    audit_db: Session = Depends(get_audit_db),
+) -> InvoiceRead:
+    """Explicitly accept one immutable AI candidate as authoritative N+1."""
+
+    expected_row_version = _parse_required_if_match(if_match)
+    try:
+        result = promote_extraction_candidate(
+            db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            invoice_id=invoice_id,
+            extraction_id=extraction_id,
+            reason=payload.reason,
+            expected_row_version=expected_row_version,
+        )
+        _set_invoice_etag(response, result.row_version)
+        return result
+    except AuthorizationDeniedError as error:
+        raise_material_authorization_denial(
+            request_db=db,
+            audit_db=audit_db,
+            organization_id=organization_id,
+            actor_user_id=tenant.user_id,
+            action="invoice.promote_candidate",
+            permissions=(P.INVOICE_CORRECT, P.DOCUMENT_READ),
+            reason=error.reason.value,
+            attempted_entity_type="invoice",
+            attempted_entity_id=invoice_id,
+            existing_resource_verified=True,
+        )
+    except ResourceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except AuthoritativeInvoiceStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except (
+        CandidatePromotionError,
+        NoCandidatePromotionChangesError,
+        InvalidInvoiceStatusTransition,
+    ) as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except StaleInvoiceVersionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_412_PRECONDITION_FAILED,
+            detail=str(error),
         ) from error
 
 

@@ -676,12 +676,20 @@ class InvoiceVersion(Base):
     source_recorded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    source_extraction_id: Mapped[UUID | None] = mapped_column(Uuid)
     created_by_actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
     created_by_user_id: Mapped[UUID | None] = mapped_column(
         Uuid,
         ForeignKey("users.id", ondelete="RESTRICT"),
     )
     reason: Mapped[str | None] = mapped_column(String(2000))
+
+    source_extraction: Mapped[InvoiceExtraction | None] = relationship(
+        "InvoiceExtraction",
+        back_populates="promoted_invoice_version",
+        foreign_keys=[source_extraction_id],
+        viewonly=True,
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -723,6 +731,20 @@ class InvoiceVersion(Base):
             ondelete="RESTRICT",
             name="fk_invoice_versions_supersedes_same_invoice",
         ),
+        ForeignKeyConstraint(
+            ["source_extraction_id", "invoice_id", "organization_id"],
+            [
+                "invoice_extractions.id",
+                "invoice_extractions.invoice_id",
+                "invoice_extractions.organization_id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_invoice_versions_source_extraction_same_invoice",
+        ),
+        UniqueConstraint(
+            "source_extraction_id",
+            name="uq_invoice_versions_source_extraction_id",
+        ),
         CheckConstraint(
             "version_number >= 1",
             name="ck_invoice_versions_number_positive",
@@ -758,6 +780,16 @@ class InvoiceVersion(Base):
             "AND created_by_user_id IS NULL "
             "AND supersedes_version_id IS NULL)",
             name="ck_invoice_versions_legacy_backfill_provenance",
+        ),
+        CheckConstraint(
+            "(origin = 'PROMOTION' AND source_extraction_id IS NOT NULL "
+            "AND supersedes_version_id IS NOT NULL "
+            "AND created_by_actor_type = 'HUMAN' "
+            "AND created_by_user_id IS NOT NULL "
+            "AND reason IS NOT NULL "
+            "AND source_recorded_at IS NULL) OR "
+            "(origin <> 'PROMOTION' AND source_extraction_id IS NULL)",
+            name="ck_invoice_versions_promotion_provenance",
         ),
         Index("ix_invoice_versions_organization_id", "organization_id"),
         Index(
@@ -1274,12 +1306,25 @@ class InvoiceExtraction(TimestampMixin, Base):
         back_populates="extraction",
         order_by="ExtractionField.field_name",
     )
+    promoted_invoice_version: Mapped[InvoiceVersion | None] = relationship(
+        "InvoiceVersion",
+        back_populates="source_extraction",
+        foreign_keys="InvoiceVersion.source_extraction_id",
+        viewonly=True,
+        uselist=False,
+    )
 
     __table_args__ = (
         UniqueConstraint(
             "id",
             "organization_id",
             name="uq_invoice_extractions_id_organization",
+        ),
+        UniqueConstraint(
+            "id",
+            "invoice_id",
+            "organization_id",
+            name="uq_invoice_extractions_id_invoice_organization",
         ),
         ForeignKeyConstraint(
             ["invoice_id", "organization_id"],

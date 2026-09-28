@@ -20,6 +20,7 @@ from app.domain.models import (
     Employee,
     EmployeeAction,
 )
+from app.services.employee_action_freshness import current_invoice_action_proof
 
 
 @dataclass(frozen=True)
@@ -117,15 +118,27 @@ def plan_next_action(
             priority=10,
         )
 
-    completed_action_types = set(
+    completed_actions = list(
         db.scalars(
-            select(EmployeeAction.action_type).where(
+            select(EmployeeAction).where(
                 EmployeeAction.organization_id == organization_id,
                 EmployeeAction.work_item_id == work_item.id,
                 EmployeeAction.status == ActionStatus.COMPLETED,
             )
         ).all()
     )
+    completed_action_types = {
+        action.action_type for action in completed_actions
+        if action.action_type not in {"CHECK_DUPLICATE", "VALIDATE_INVOICE"}
+    }
+    for action in completed_actions:
+        if action.action_type in {"CHECK_DUPLICATE", "VALIDATE_INVOICE"}:
+            if (action.action_type == "CHECK_DUPLICATE"
+                    and (not isinstance(action.output_data, dict)
+                         or action.output_data.get("duplicate_found") is not False)):
+                continue
+            if current_invoice_action_proof(db, action=action):
+                completed_action_types.add(action.action_type)
 
     pending_or_running_action = db.scalar(
         select(EmployeeAction.id).where(

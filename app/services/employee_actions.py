@@ -17,7 +17,10 @@ from app.domain.models import (
     InvoiceVersion,
 )
 from app.services.errors import ResourceNotFoundError
-from app.services.invoice import get_invoice_with_current_version
+from app.services.invoice import (
+    get_invoice_with_current_version,
+    lock_invoice_with_current_version,
+)
 from app.validation.invoice import (
     check_duplicate_invoice,
     persist_validation_result,
@@ -308,6 +311,12 @@ def execute_registered_action(
     )
 
     try:
+        # start_action commits; an earlier ORM InvoiceVersion cannot establish
+        # which authority the handler actually evaluates.
+        if action.action_type in _AUTHORITATIVE_INVOICE_ACTIONS:
+            invoice_context = _get_invoice_action_context(
+                db, action, lock_invoice=True
+            )
         handler = ACTION_HANDLERS.get(action.action_type)
 
         if handler is None:
@@ -418,6 +427,7 @@ def _check_duplicate_handler(
         "executed": True,
         "action_type": action.action_type,
         "invoice_id": str(invoice.id),
+        "source_invoice_version_id": str(current_version.id),
         "invoice_number": current_version.invoice_number,
         "vendor_id": str(current_version.vendor_id),
         "outcome": result.outcome,
@@ -456,6 +466,7 @@ def _validate_invoice_handler(
         "executed": True,
         "action_type": action.action_type,
         "invoice_id": str(invoice.id),
+        "source_invoice_version_id": str(current_version.id),
         "invoice_number": current_version.invoice_number,
         "validation_id": str(validation.id),
         "is_valid": result.is_valid,
@@ -477,12 +488,14 @@ def _validate_invoice_handler(
 def _get_invoice_action_context(
     db: Session,
     action: EmployeeAction,
+    *,
+    lock_invoice: bool = False,
 ) -> _InvoiceActionContext:
     work_item = db.scalar(
         select(APWorkItem).where(
             APWorkItem.id == action.work_item_id,
             APWorkItem.organization_id == action.organization_id,
-        )
+        ).execution_options(populate_existing=lock_invoice)
     )
 
     if work_item is None:
@@ -495,7 +508,11 @@ def _get_invoice_action_context(
             "Invoice action requires the work item to reference an invoice."
         )
 
-    invoice, current_version = get_invoice_with_current_version(
+    loader = (
+        lock_invoice_with_current_version
+        if lock_invoice else get_invoice_with_current_version
+    )
+    invoice, current_version = loader(
         db,
         organization_id=action.organization_id,
         invoice_id=work_item.invoice_id,

@@ -13,6 +13,7 @@ from app.domain.enums import (
 )
 from app.domain.models import APException, EmployeeAction
 from app.services.employee import create_exception
+from app.services.employee_action_freshness import current_invoice_action_proof
 from app.services.errors import ResourceNotFoundError
 
 
@@ -68,6 +69,19 @@ def interpret_action_result(
         )
 
     output = action.output_data or {}
+
+    if action.action_type in {"CHECK_DUPLICATE", "VALIDATE_INVOICE"}:
+        if not current_invoice_action_proof(
+            db, action=action, lock_invoice=True
+        ):
+            return {
+                "action_id": str(action.id),
+                "action_type": action.action_type,
+                "decision": "NO_DECISION",
+                "continue_processing": False,
+                "exception_created": False,
+                "reason": "Action result cannot prove current invoice work; run it again.",
+            }
 
     if action.action_type == "CHECK_DUPLICATE":
         return _interpret_duplicate_result(

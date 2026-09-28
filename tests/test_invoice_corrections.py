@@ -9,9 +9,15 @@ import pytest
 from sqlalchemy import func, select
 
 import app.services.invoice as invoice_service
-from app.domain.enums import InvoiceStatus, LegalEntityStatus
+from app.domain.enums import (
+    ActionStatus, EmployeeStatus, EmployeeType, InvoiceStatus,
+    LegalEntityStatus, WorkItemStatus, WorkItemType,
+)
 from app.domain.models import (
+    APWorkItem,
     AuditEvent,
+    Employee,
+    EmployeeAction,
     Invoice,
     InvoiceLineVersion,
     InvoiceValidation,
@@ -23,6 +29,8 @@ from app.domain.models import (
 )
 from app.domain.permissions import PermissionCode as P
 from app.services.derived_result_freshness import FreshnessState, validation_freshness
+from app.services.employee_action_freshness import current_invoice_action_proof
+from app.services.employee_planner import plan_next_action
 
 
 def test_correction_immediately_stales_prior_validation(
@@ -40,6 +48,34 @@ def test_correction_immediately_stales_prior_validation(
         db.add(old)
         db.flush()
         old_id = old.id
+        employee = Employee(
+            organization_id=seeded_tenant.organization_one_id,
+            name="Correction freshness employee",
+            employee_type=EmployeeType.ACCOUNTS_PAYABLE,
+            status=EmployeeStatus.ACTIVE,
+        )
+        db.add(employee)
+        db.flush()
+        work_item = APWorkItem(
+            organization_id=seeded_tenant.organization_one_id,
+            employee_id=employee.id, invoice_id=seed.invoice_id,
+            work_type=WorkItemType.INVOICE, status=WorkItemStatus.WORKING,
+        )
+        db.add(work_item)
+        db.flush()
+        action = EmployeeAction(
+            organization_id=seeded_tenant.organization_one_id,
+            employee_id=employee.id, work_item_id=work_item.id,
+            action_type="VALIDATE_INVOICE", status=ActionStatus.COMPLETED,
+            output_data={
+                "invoice_id": str(seed.invoice_id),
+                "source_invoice_version_id": str(seed.version_id),
+                "validation_id": str(old.id), "is_valid": True,
+            },
+        )
+        db.add(action)
+        db.flush()
+        action_id, work_item_id = action.id, work_item.id
     response = api_context.client.patch(
         _url(seeded_tenant, seed.invoice_id),
         headers=_headers(seeded_tenant), json=_payload(seed),
@@ -50,6 +86,14 @@ def test_correction_immediately_stales_prior_validation(
         invoice = db.get(Invoice, seed.invoice_id)
         assert old.source_invoice_version_id == seed.version_id
         assert validation_freshness(old, invoice.current_version_id) == FreshnessState.STALE
+        action = db.get(EmployeeAction, action_id)
+        assert not current_invoice_action_proof(db, action=action)
+        planned = plan_next_action(
+            db, organization_id=seeded_tenant.organization_one_id,
+            work_item_id=work_item_id,
+        )
+        assert planned.action_type == "CHECK_DUPLICATE"
+        assert action.output_data["source_invoice_version_id"] == str(seed.version_id)
     history = api_context.client.get(
         f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
         f"/invoices/{seed.invoice_id}/validations",

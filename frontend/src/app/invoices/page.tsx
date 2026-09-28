@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "../AppShell";
 import { useOrganizationApi } from "../AuthProvider";
+import { formatInvoiceAmount, unverifiedInvoiceOwner } from "../../lib/invoice-display";
 
 type InvoiceStatus =
   | "Received"
@@ -28,7 +29,7 @@ type Invoice = {
   invoiceNumber: string;
   vendor: string;
   date: string;
-  amount: number;
+  amount: string;
   status: InvoiceStatus;
   tone: InvoiceTone;
 };
@@ -65,13 +66,6 @@ const statusOptions: InvoiceStatus[] = [
   "Completed",
   "Exception",
 ];
-
-const indianCurrency = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function normalizeStatus(status: string): InvoiceStatus {
   const normalized = status
@@ -181,12 +175,6 @@ function mapInvoice(
 ): Invoice {
   const status = normalizeStatus(invoice.status);
 
-  const amount =
-    invoice.total === null ||
-    invoice.total === undefined
-      ? 0
-      : Number(invoice.total);
-
   return {
     // IMPORTANT:
     // Keep the backend UUID as the internal ID.
@@ -207,9 +195,7 @@ function mapInvoice(
       invoice.invoice_date,
     ),
 
-    amount: Number.isFinite(amount)
-      ? amount
-      : 0,
+    amount: formatInvoiceAmount(invoice.total, invoice.currency),
 
     status,
     tone: getToneForStatus(status),
@@ -519,9 +505,7 @@ export default function InvoicesPage() {
                       </div>
 
                       <div className="cell amount">
-                        {indianCurrency.format(
-                          invoice.amount,
-                        )}
+                        {invoice.amount}
                       </div>
 
                       <div>
@@ -533,7 +517,7 @@ export default function InvoicesPage() {
                       </div>
 
                       <div className="cell">
-                        AI Employee
+                        {unverifiedInvoiceOwner}
                       </div>
 
                       <Link
@@ -598,9 +582,7 @@ export default function InvoicesPage() {
                         </span>
 
                         <span className="mobile-invoice-amount">
-                          {indianCurrency.format(
-                            invoice.amount,
-                          )}
+                          {invoice.amount}
                         </span>
                       </div>
                     </Link>

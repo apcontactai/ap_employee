@@ -3,6 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "./AppShell";
+import { useOrganizationApi } from "./AuthProvider";
+import {
+  loadOverviewData,
+  type OverviewApiInvoice,
+  type OverviewApiVendor,
+} from "../lib/invoice-overview";
+import { formatInvoiceAmount, unverifiedInvoiceOwner } from "../lib/invoice-display";
 
 type InvoiceStatus =
   | "Received"
@@ -24,81 +31,13 @@ type InvoiceTone =
 
 type Invoice = {
   id: string;
+  invoiceNumber: string;
   vendor: string;
   date: string;
-  amount: number;
+  amount: string;
   status: InvoiceStatus;
   tone: InvoiceTone;
 };
-
-const STORAGE_KEY = "ai_employee_invoices";
-
-const initialInvoices: Invoice[] = [
-  {
-    id: "INV-1048",
-    vendor: "Northstar Office Supplies",
-    date: "Sep 11, 2026",
-    amount: 4280,
-    status: "Needs review",
-    tone: "review",
-  },
-  {
-    id: "INV-1047",
-    vendor: "Vertex Cloud Services",
-    date: "Sep 10, 2026",
-    amount: 12840,
-    status: "Ready for approval",
-    tone: "ready",
-  },
-  {
-    id: "INV-1046",
-    vendor: "Atlas Facilities",
-    date: "Sep 10, 2026",
-    amount: 2165.5,
-    status: "Processing",
-    tone: "processing",
-  },
-  {
-    id: "INV-1045",
-    vendor: "Morrow & Co.",
-    date: "Sep 09, 2026",
-    amount: 8420,
-    status: "Completed",
-    tone: "completed",
-  },
-  {
-    id: "INV-1044",
-    vendor: "Lumen Telecom",
-    date: "Sep 08, 2026",
-    amount: 1980,
-    status: "Needs review",
-    tone: "review",
-  },
-  {
-    id: "INV-1043",
-    vendor: "Harbor Logistics",
-    date: "Sep 08, 2026",
-    amount: 6750,
-    status: "Approved",
-    tone: "approved",
-  },
-  {
-    id: "INV-1042",
-    vendor: "Pioneer Workspace",
-    date: "Sep 07, 2026",
-    amount: 3150,
-    status: "Completed",
-    tone: "completed",
-  },
-  {
-    id: "INV-1041",
-    vendor: "Clearwater Utilities",
-    date: "Sep 06, 2026",
-    amount: 2340,
-    status: "Exception",
-    tone: "exception",
-  },
-];
 
 const statusOptions: InvoiceStatus[] = [
   "Received",
@@ -109,13 +48,6 @@ const statusOptions: InvoiceStatus[] = [
   "Completed",
   "Exception",
 ];
-
-const indianCurrency = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function getGreeting(hour: number) {
   if (hour < 12) return "Good morning.";
@@ -158,110 +90,51 @@ function Status({
   return <span className={`status ${tone}`}>{children}</span>;
 }
 
-function loadInvoices(): Invoice[] {
-  if (typeof window === "undefined") {
-    return initialInvoices;
-  }
-
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-
-    if (!stored) {
-      return initialInvoices;
-    }
-
-    const parsed = JSON.parse(stored);
-
-    if (!Array.isArray(parsed)) {
-      return initialInvoices;
-    }
-
-    const normalizedStoredInvoices = parsed
-      .filter(
-        (invoice): invoice is Invoice =>
-          invoice &&
-          typeof invoice.id === "string" &&
-          typeof invoice.vendor === "string" &&
-          typeof invoice.date === "string" &&
-          typeof invoice.amount === "number" &&
-          typeof invoice.status === "string",
-      )
-      .map((invoice) => {
-        // Older frontend builds used numeric ids (1, 2, 3...).
-        // The invoice number is now the single stable frontend id.
-        const legacyInvoice =
-          invoice as Invoice & { invoiceNumber?: string };
-
-        const normalizedId =
-          invoice.id.startsWith("INV-")
-            ? invoice.id
-            : legacyInvoice.invoiceNumber ?? invoice.id;
-
-        const status = invoice.status as InvoiceStatus;
-
-        return {
-          ...invoice,
-          id: normalizedId,
-          status,
-          // Always derive tone from status so older localStorage
-          // records cannot lose their status styling.
-          tone: getToneForStatus(status),
-        };
-      })
-      .filter((invoice) => invoice.id.startsWith("INV-"));
-
-    const byId = new Map<string, Invoice>();
-
-    for (const invoice of normalizedStoredInvoices) {
-      byId.set(invoice.id, invoice);
-    }
-
-    for (const invoice of initialInvoices) {
-      if (!byId.has(invoice.id)) {
-        byId.set(invoice.id, invoice);
-      }
-    }
-
-    const normalizedInvoices = Array.from(byId.values());
-
-    // Rewrite storage once so legacy numeric ids and stale tones disappear.
-    const userInvoices = normalizedInvoices.filter(
-      (invoice) =>
-        !initialInvoices.some(
-          (baseInvoice) => baseInvoice.id === invoice.id,
-        ),
-    );
-
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(userInvoices),
-    );
-
-    return normalizedInvoices;
-  } catch {
-    return initialInvoices;
+function normalizeStatus(value: string): InvoiceStatus {
+  const normalized = value.trim().toLowerCase().replace(/[_-]+/g, " ");
+  switch (normalized) {
+    case "received": return "Received";
+    case "processing": return "Processing";
+    case "needs review":
+    case "validation required": return "Needs review";
+    case "ready for approval":
+    case "validated": return "Ready for approval";
+    case "approved": return "Approved";
+    case "completed": return "Completed";
+    case "exception": return "Exception";
+    default: return "Received";
   }
 }
 
+function mapInvoice(invoice: OverviewApiInvoice, vendors: Map<string, OverviewApiVendor>): Invoice {
+  const status = normalizeStatus(invoice.status);
+  const vendor = vendors.get(invoice.vendor_id);
+  const parsedDate = invoice.invoice_date ? new Date(invoice.invoice_date) : null;
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.invoice_number?.trim() || invoice.id,
+    vendor: vendor?.name?.trim() || vendor?.vendor_name?.trim() ||
+      vendor?.company_name?.trim() || invoice.vendor_id,
+    date: parsedDate && !Number.isNaN(parsedDate.getTime())
+      ? new Intl.DateTimeFormat("en-US", { month: "short", day: "2-digit", year: "numeric" }).format(parsedDate)
+      : "Not available",
+    amount: formatInvoiceAmount(invoice.total, invoice.currency),
+    status,
+    tone: getToneForStatus(status),
+  };
+}
+
 export default function Home() {
+  const organizationApi = useOrganizationApi();
   const [greeting, setGreeting] = useState("Good morning.");
   const [allInvoices, setAllInvoices] =
-    useState<Invoice[]>(initialInvoices);
+    useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] =
     useState<"all" | InvoiceStatus>("all");
-
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-
-  const [selectedFile, setSelectedFile] =
-    useState<File | null>(null);
-
-  const [vendor, setVendor] = useState("");
-  const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState("");
-  const [amount, setAmount] = useState("");
-  const [addError, setAddError] = useState("");
 
   useEffect(() => {
     const updateGreeting = () => {
@@ -279,12 +152,28 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      setAllInvoices(loadInvoices());
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setLoadError(null);
+      setAllInvoices([]);
+      try {
+        const { invoices, vendors } = await loadOverviewData(organizationApi);
+        if (cancelled) return;
+        const vendorMap = new Map(vendors.map((vendor) => [vendor.id, vendor]));
+        setAllInvoices(invoices.map((invoice) => mapInvoice(invoice, vendorMap)));
+        setLoadError(null);
+      } catch (error) {
+        if (cancelled) return;
+        setAllInvoices([]);
+        setLoadError(error instanceof Error ? error.message : "Unable to load invoices.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [organizationApi]);
 
   const filteredInvoices = useMemo(() => {
     const normalizedSearch = search
@@ -294,7 +183,7 @@ export default function Home() {
     return allInvoices.filter((invoice) => {
       const matchesSearch =
         normalizedSearch.length === 0 ||
-        invoice.id
+        invoice.invoiceNumber
           .toLowerCase()
           .includes(normalizedSearch) ||
         invoice.vendor
@@ -329,138 +218,6 @@ export default function Home() {
       invoice.status === "Completed",
   ).length;
 
-  const resetAddForm = () => {
-    setSelectedFile(null);
-    setVendor("");
-    setInvoiceNumber("");
-    setInvoiceDate("");
-    setAmount("");
-    setAddError("");
-  };
-
-  const closeAddModal = () => {
-    setIsAddModalOpen(false);
-    resetAddForm();
-  };
-
-  const handleAddInvoice = () => {
-    setAddError("");
-
-    if (!selectedFile) {
-      setAddError(
-        "Please select an invoice document.",
-      );
-      return;
-    }
-
-    if (!vendor.trim()) {
-      setAddError(
-        "Please enter the vendor name.",
-      );
-      return;
-    }
-
-    if (!invoiceNumber.trim()) {
-      setAddError(
-        "Please enter the invoice number.",
-      );
-      return;
-    }
-
-    if (!invoiceDate) {
-      setAddError(
-        "Please enter the invoice date.",
-      );
-      return;
-    }
-
-    const parsedAmount = Number(amount);
-
-    if (
-      !amount ||
-      Number.isNaN(parsedAmount) ||
-      parsedAmount < 0
-    ) {
-      setAddError(
-        "Please enter a valid invoice amount.",
-      );
-      return;
-    }
-
-    if (
-      selectedFile.size >
-      20 * 1024 * 1024
-    ) {
-      setAddError(
-        "The invoice document must be 20 MiB or smaller.",
-      );
-      return;
-    }
-
-    const normalizedNumber =
-      invoiceNumber.trim().toLowerCase();
-
-    const exists = allInvoices.some(
-      (invoice) =>
-        invoice.id.toLowerCase() ===
-        normalizedNumber,
-    );
-
-    if (exists) {
-      setAddError(
-        "An invoice with this invoice number already exists.",
-      );
-      return;
-    }
-
-    const newInvoice: Invoice = {
-      id: invoiceNumber.trim(),
-      vendor: vendor.trim(),
-      date: new Date(
-        `${invoiceDate}T00:00:00`,
-      ).toLocaleDateString("en-US", {
-        month: "short",
-        day: "2-digit",
-        year: "numeric",
-      }),
-      amount: parsedAmount,
-      status: "Received",
-      tone: "received",
-    };
-
-    const nextInvoices = [
-      newInvoice,
-      ...allInvoices,
-    ];
-
-    setAllInvoices(nextInvoices);
-
-    try {
-      const userCreatedInvoices =
-        nextInvoices.filter(
-          (invoice) =>
-            !initialInvoices.some(
-              (baseInvoice) =>
-                baseInvoice.id === invoice.id,
-            ),
-        );
-
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(
-          userCreatedInvoices,
-        ),
-      );
-    } catch {
-      setAddError(
-        "The invoice could not be saved locally.",
-      );
-      return;
-    }
-
-    closeAddModal();
-  };
-
   return (
     <AppShell
       title="Overview"
@@ -476,21 +233,10 @@ export default function Home() {
             <h1>{greeting}</h1>
 
             <p className="page-subtitle">
-              Here’s what your AI Employee is
-              working on today.
+              Here’s the current invoice work queue.
             </p>
           </div>
 
-          <button
-            className="primary-button"
-            type="button"
-            onClick={() =>
-              setIsAddModalOpen(true)
-            }
-          >
-            <span>＋</span>
-            Add invoice
-          </button>
         </section>
 
         <section
@@ -507,7 +253,7 @@ export default function Home() {
             </div>
 
             <div className="metric-value">
-              {needsReviewCount}
+              {loading || loadError ? "—" : needsReviewCount}
             </div>
 
             <div className="metric-meta">
@@ -525,7 +271,7 @@ export default function Home() {
             </div>
 
             <div className="metric-value">
-              {readyForApprovalCount}
+              {loading || loadError ? "—" : readyForApprovalCount}
             </div>
 
             <div className="metric-meta">
@@ -543,11 +289,11 @@ export default function Home() {
             </div>
 
             <div className="metric-value">
-              {processingCount}
+              {loading || loadError ? "—" : processingCount}
             </div>
 
             <div className="metric-meta">
-              AI Employee working
+              In processing state
             </div>
           </article>
 
@@ -561,7 +307,7 @@ export default function Home() {
             </div>
 
             <div className="metric-value">
-              {completedCount}
+              {loading || loadError ? "—" : completedCount}
             </div>
 
             <div className="metric-meta">
@@ -584,8 +330,8 @@ export default function Home() {
               </h2>
 
               <p className="queue-description">
-                Invoices currently moving through
-                the AP Employee workflow.
+                Up to 100 invoices from the current organization.
+                Counts above reflect this queue.
               </p>
             </div>
 
@@ -654,6 +400,20 @@ export default function Home() {
             </div>
           </div>
 
+          {loading && (
+            <div className="empty-state" role="status">
+              <strong>Loading invoices</strong>
+              <span>Fetching the current organization work queue.</span>
+            </div>
+          )}
+
+          {loadError && (
+            <div className="empty-state" role="alert">
+              <strong>Unable to load invoices</strong>
+              <span>{loadError}</span>
+            </div>
+          )}
+
           <div className="desktop-invoice-table">
             <div
               className="invoice-grid header"
@@ -678,7 +438,7 @@ export default function Home() {
                       href={`/invoices/${invoice.id}`}
                       className="invoice-number invoice-link"
                     >
-                      {invoice.id}
+                      {invoice.invoiceNumber}
                     </Link>
 
                     <div className="vendor-name">
@@ -691,9 +451,7 @@ export default function Home() {
                   </div>
 
                   <div className="cell amount">
-                    {indianCurrency.format(
-                      invoice.amount,
-                    )}
+                    {invoice.amount}
                   </div>
 
                   <div>
@@ -705,13 +463,13 @@ export default function Home() {
                   </div>
 
                   <div className="cell">
-                    AI Employee
+                    {unverifiedInvoiceOwner}
                   </div>
 
                   <Link
                     href={`/invoices/${invoice.id}`}
                     className="row-menu"
-                    aria-label={`Open ${invoice.id}`}
+                    aria-label={`Open ${invoice.invoiceNumber}`}
                   >
                     •••
                   </Link>
@@ -719,7 +477,7 @@ export default function Home() {
               ),
             )}
 
-            {filteredInvoices.length ===
+            {!loading && !loadError && filteredInvoices.length ===
               0 && (
               <div className="empty-state">
                 <div className="empty-state-icon">
@@ -749,7 +507,7 @@ export default function Home() {
                   <div className="mobile-invoice-top">
                     <div>
                       <div className="invoice-number">
-                        {invoice.id}
+                        {invoice.invoiceNumber}
                       </div>
 
                       <div className="vendor-name">
@@ -770,16 +528,14 @@ export default function Home() {
                     </span>
 
                     <span className="mobile-invoice-amount">
-                      {indianCurrency.format(
-                        invoice.amount,
-                      )}
+                      {invoice.amount}
                     </span>
                   </div>
                 </Link>
               ),
             )}
 
-            {filteredInvoices.length ===
+            {!loading && !loadError && filteredInvoices.length ===
               0 && (
               <div className="empty-state">
                 <div className="empty-state-icon">
@@ -799,227 +555,6 @@ export default function Home() {
           </div>
         </section>
       </main>
-
-      {isAddModalOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-invoice-title"
-          onMouseDown={(event) => {
-            if (
-              event.target ===
-              event.currentTarget
-            ) {
-              closeAddModal();
-            }
-          }}
-        >
-          <div className="add-invoice-modal">
-            <div className="modal-header">
-              <div>
-                <h2 id="add-invoice-title">
-                  Add invoice
-                </h2>
-
-                <p>
-                  Add an invoice manually for
-                  testing the AP Employee
-                  workflow.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                className="modal-close"
-                aria-label="Close"
-                onClick={closeAddModal}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <div className="form-field">
-                <label htmlFor="invoice-document">
-                  Invoice document
-                </label>
-
-                <input
-                  id="invoice-document"
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  className="hidden-file-input"
-                  onChange={(event) => {
-                    setSelectedFile(
-                      event.target.files?.[0] ??
-                        null,
-                    );
-                  }}
-                />
-
-                <label
-                  htmlFor="invoice-document"
-                  className={`upload-area ${
-                    selectedFile
-                      ? "has-file"
-                      : ""
-                  }`}
-                >
-                  <div className="upload-icon">
-                    {selectedFile
-                      ? "✓"
-                      : "↑"}
-                  </div>
-
-                  <div className="upload-copy">
-                    {selectedFile ? (
-                      <>
-                        <strong>
-                          {selectedFile.name}
-                        </strong>
-
-                        <span>
-                          {(
-                            selectedFile.size /
-                            (1024 * 1024)
-                          ).toFixed(2)}{" "}
-                          MiB · Click to replace
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <strong>
-                          Choose an invoice
-                          document
-                        </strong>
-
-                        <span>
-                          PDF, PNG, JPG or WEBP
-                          · Maximum 20 MiB
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                  <span className="upload-button">
-                    {selectedFile
-                      ? "Replace"
-                      : "Browse"}
-                  </span>
-                </label>
-              </div>
-
-              <div className="form-grid">
-                <div className="form-field">
-                  <label htmlFor="invoice-vendor">
-                    Vendor
-                  </label>
-
-                  <input
-                    id="invoice-vendor"
-                    className="form-input"
-                    value={vendor}
-                    onChange={(event) =>
-                      setVendor(
-                        event.target.value,
-                      )
-                    }
-                    placeholder="Vendor name"
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="invoice-number">
-                    Invoice number
-                  </label>
-
-                  <input
-                    id="invoice-number"
-                    className="form-input"
-                    value={invoiceNumber}
-                    onChange={(event) =>
-                      setInvoiceNumber(
-                        event.target.value,
-                      )
-                    }
-                    placeholder="INV-1050"
-                  />
-                </div>
-              </div>
-
-              <div className="form-grid">
-                <div className="form-field">
-                  <label htmlFor="invoice-date">
-                    Invoice date
-                  </label>
-
-                  <input
-                    id="invoice-date"
-                    type="date"
-                    className="form-input"
-                    value={invoiceDate}
-                    onChange={(event) =>
-                      setInvoiceDate(
-                        event.target.value,
-                      )
-                    }
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="invoice-amount">
-                    Total amount
-                  </label>
-
-                  <input
-                    id="invoice-amount"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className="form-input"
-                    value={amount}
-                    onChange={(event) =>
-                      setAmount(
-                        event.target.value,
-                      )
-                    }
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-
-              {addError && (
-                <div
-                  className="form-error"
-                  role="alert"
-                >
-                  <span>!</span>
-                  {addError}
-                </div>
-              )}
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={closeAddModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                className="primary-button modal-submit"
-                onClick={handleAddInvoice}
-              >
-                Add invoice
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <style jsx>{`
         .desktop-invoice-table {
@@ -1115,276 +650,6 @@ export default function Home() {
           font-size: 12px;
         }
 
-        .modal-backdrop {
-          position: fixed;
-          inset: 0;
-          z-index: 100;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 24px;
-          background: rgba(15, 23, 42, 0.42);
-          backdrop-filter: blur(3px);
-        }
-
-        .add-invoice-modal {
-          width: 100%;
-          max-width: 590px;
-          max-height: calc(100vh - 48px);
-          overflow: auto;
-          background: #ffffff;
-          border: 1px solid rgba(226, 232, 240, 0.9);
-          border-radius: 17px;
-          box-shadow:
-            0 30px 80px rgba(15, 23, 42, 0.19),
-            0 8px 24px rgba(15, 23, 42, 0.08);
-        }
-
-        .modal-header {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 18px;
-          padding: 22px 24px 19px;
-          border-bottom: 1px solid #edf0f5;
-        }
-
-        .modal-header h2 {
-          margin: 0;
-          color: #182235;
-          font-size: 19px;
-          line-height: 1.3;
-          font-weight: 650;
-          letter-spacing: -0.01em;
-        }
-
-        .modal-header p {
-          margin: 5px 0 0;
-          color: #718096;
-          font-size: 13px;
-          line-height: 1.5;
-        }
-
-        .modal-close {
-          width: 32px;
-          height: 32px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border: 1px solid #e1e6ed;
-          border-radius: 8px;
-          background: #ffffff;
-          color: #64748b;
-          cursor: pointer;
-          font-size: 20px;
-          line-height: 1;
-        }
-
-        .modal-close:hover {
-          background: #f8fafc;
-          color: #334155;
-        }
-
-        .modal-body {
-          display: flex;
-          flex-direction: column;
-          gap: 17px;
-          padding: 22px 24px;
-        }
-
-        .form-field {
-          display: flex;
-          flex-direction: column;
-          gap: 7px;
-          min-width: 0;
-        }
-
-        .form-field label {
-          color: #465266;
-          font-size: 12px;
-          font-weight: 600;
-        }
-
-        .hidden-file-input {
-          position: absolute;
-          width: 1px;
-          height: 1px;
-          opacity: 0;
-          pointer-events: none;
-        }
-
-        .upload-area {
-          display: flex;
-          align-items: center;
-          gap: 13px;
-          width: 100%;
-          min-height: 76px;
-          box-sizing: border-box;
-          padding: 12px 13px;
-          border: 1px dashed #cbd5e1;
-          border-radius: 11px;
-          background: #fafbfc;
-          cursor: pointer;
-          transition:
-            border-color 120ms ease,
-            background 120ms ease;
-        }
-
-        .upload-area:hover {
-          border-color: #aeb9c8;
-          background: #f8fafc;
-        }
-
-        .upload-area.has-file {
-          border-style: solid;
-          border-color: #cbd5e1;
-          background: #fbfcfe;
-        }
-
-        .upload-icon {
-          width: 40px;
-          height: 40px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border: 1px solid #e2e8f0;
-          border-radius: 9px;
-          background: #ffffff;
-          color: #526071;
-          font-size: 17px;
-          font-weight: 650;
-        }
-
-        .upload-copy {
-          min-width: 0;
-          flex: 1;
-        }
-
-        .upload-copy strong,
-        .upload-copy span {
-          display: block;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .upload-copy strong {
-          color: #253044;
-          font-size: 13px;
-          font-weight: 600;
-        }
-
-        .upload-copy span {
-          margin-top: 3px;
-          color: #7a8798;
-          font-size: 11px;
-        }
-
-        .upload-button {
-          flex-shrink: 0;
-          padding: 7px 10px;
-          border: 1px solid #dbe1e9;
-          border-radius: 7px;
-          background: #ffffff;
-          color: #3f4a5a;
-          font-size: 12px;
-          font-weight: 600;
-        }
-
-        .form-grid {
-          display: grid;
-          grid-template-columns: repeat(
-            2,
-            minmax(0, 1fr)
-          );
-          gap: 14px;
-        }
-
-        .form-input {
-          width: 100%;
-          min-height: 42px;
-          box-sizing: border-box;
-          padding: 0 12px;
-          border: 1px solid #dfe5ec;
-          border-radius: 9px;
-          outline: none;
-          background: #ffffff;
-          color: #1f2937;
-          font-family: inherit;
-          font-size: 13px;
-          transition:
-            border-color 120ms ease,
-            box-shadow 120ms ease;
-        }
-
-        .form-input::placeholder {
-          color: #a0a9b7;
-        }
-
-        .form-input:focus {
-          border-color: #8fb1e8;
-          box-shadow:
-            0 0 0 3px
-            rgba(37, 99, 235, 0.08);
-        }
-
-        .form-error {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          padding: 10px 12px;
-          border: 1px solid #fed7aa;
-          border-radius: 9px;
-          background: #fff8f0;
-          color: #9a3412;
-          font-size: 12px;
-        }
-
-        .form-error span {
-          width: 17px;
-          height: 17px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 50%;
-          background: #ffedd5;
-          font-size: 11px;
-          font-weight: 700;
-        }
-
-        .modal-footer {
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          gap: 9px;
-          padding: 15px 24px;
-          border-top: 1px solid #edf0f5;
-        }
-
-        .secondary-button {
-          min-height: 40px;
-          padding: 0 14px;
-          border: 1px solid #dce2ea;
-          border-radius: 8px;
-          background: #ffffff;
-          color: #4b5563;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 600;
-        }
-
-        .secondary-button:hover {
-          background: #f8fafc;
-        }
-
-        .modal-submit {
-          min-height: 40px;
-        }
-
         @media (max-width: 760px) {
           .desktop-invoice-table {
             display: none;
@@ -1442,37 +707,8 @@ export default function Home() {
             font-weight: 650;
           }
 
-          .form-grid {
-            grid-template-columns: 1fr;
-          }
-
-          .modal-backdrop {
-            align-items: flex-end;
-            padding: 12px;
-          }
-
-          .add-invoice-modal {
-            max-height: calc(100vh - 24px);
-            border-radius: 15px;
-          }
         }
 
-        @media (max-width: 520px) {
-          .upload-area {
-            align-items: flex-start;
-          }
-
-          .upload-button {
-            display: none;
-          }
-
-          .modal-header,
-          .modal-body,
-          .modal-footer {
-            padding-left: 18px;
-            padding-right: 18px;
-          }
-        }
       `}</style>
     </AppShell>
   );

@@ -75,13 +75,14 @@ def _interpret(db, tenant, action):
     )
 
 
-def _advance_authority(db, tenant, invoice, origin):
+def _advance_authority(db, tenant, invoice, origin, *, invoice_number=None):
     previous = db.get(InvoiceVersion, invoice.current_version_id)
     replacement = InvoiceVersion(
         organization_id=tenant.organization_one_id, invoice_id=invoice.id,
         version_number=previous.version_number + 1,
         supersedes_version_id=previous.id, origin=origin,
-        vendor_id=previous.vendor_id, invoice_number=previous.invoice_number,
+        vendor_id=previous.vendor_id,
+        invoice_number=invoice_number or previous.invoice_number,
         invoice_date=previous.invoice_date, currency=previous.currency,
         subtotal=previous.subtotal, tax=previous.tax, total=previous.total,
         created_by_actor_type="HUMAN", created_by_user_id=tenant.user_one_id,
@@ -194,6 +195,51 @@ def test_new_duplicate_prevents_old_clearance(api_context, seeded_tenant):
         assert decision["continue_processing"] is False
         assert decision["exception_created"] is False
         assert _interpret(db, seeded_tenant, validation_action)["continue_processing"] is False
+
+
+def test_disappearing_duplicate_replans_failed_validation_without_rewriting_history(
+    api_context, seeded_tenant,
+):
+    with api_context.session_factory() as db:
+        invoice, vendor, item = _seed(db, seeded_tenant)
+        duplicate = create_invoice(
+            db, organization_id=seeded_tenant.organization_one_id,
+            actor_user_id=seeded_tenant.user_one_id, vendor_id=vendor.id,
+            invoice_number=db.get(InvoiceVersion, invoice.current_version_id).invoice_number,
+            invoice_date=date(2026, 9, 20), currency="INR",
+            subtotal=Decimal("100"), tax=Decimal("18"), total=Decimal("118"),
+        )
+        _execute(db, seeded_tenant, item, "CHECK_DUPLICATE")
+        old_action = _execute(db, seeded_tenant, item, "VALIDATE_INVOICE")
+        old_validation = db.get(
+            InvoiceValidation, UUID(old_action.output_data["validation_id"])
+        )
+        old_failed_checks = list(old_validation.failed_checks)
+        source_id = invoice.current_version_id
+        assert old_action.output_data["is_valid"] is False
+        assert [check["code"] for check in old_failed_checks] == ["duplicate_invoice"]
+        assert current_invoice_action_proof(db, action=old_action)
+
+        _advance_authority(
+            db, seeded_tenant, duplicate, "HUMAN_CORRECTION",
+            invoice_number=f"moved-{uuid4()}",
+        )
+        assert invoice.current_version_id == source_id
+        assert not current_invoice_action_proof(db, action=old_action)
+        decision = _interpret(db, seeded_tenant, old_action)
+        assert decision["continue_processing"] is False
+        assert decision["exception_created"] is False
+
+        clean_check = _execute(db, seeded_tenant, item, "CHECK_DUPLICATE")
+        assert clean_check.output_data["duplicate_found"] is False
+        assert _plan(db, seeded_tenant, item).action_type == "VALIDATE_INVOICE"
+        new_action = _execute(db, seeded_tenant, item, "VALIDATE_INVOICE")
+        assert new_action.output_data["is_valid"] is True
+        assert new_action.output_data["validation_id"] != str(old_validation.id)
+        db.refresh(old_validation)
+        assert old_validation.source_invoice_version_id == source_id
+        assert old_validation.failed_checks == old_failed_checks
+        assert db.get(EmployeeAction, old_action.id).output_data["is_valid"] is False
 
 
 @pytest.mark.parametrize("action_type", ["CHECK_DUPLICATE", "VALIDATE_INVOICE"])

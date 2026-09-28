@@ -402,28 +402,27 @@ Build the authoritative financial-data foundation before implementing deep AP co
 
 This milestone prevents GST, matching and approvals from being built against mutable prototype invoice fields and then rebuilt later.
 
-Status: IN PROGRESS — AUTHORITATIVE INVOICE FOUNDATION ACCEPTED
+Status: M2 COMPLETE — FINAL INDEPENDENT ACCEPTANCE PASSED
 
-Implemented and accepted through documentation checkpoint #1:
+The M2 implementation now includes the stable Invoice aggregate, immutable
+InvoiceVersion and InvoiceLineVersion snapshots, safe existing-invoice
+backfill, controlled N+1 corrections, Document/DocumentLink evidence,
+immutable extraction attempts and candidate fields, explicit human
+candidate-to-authority promotion, and version-bound validation and
+append-only reconciliation. Current workflow gates and the prototype Employee
+planner/interpreter reject stale or unprovable proof. The invoice UI separates
+current authority from AI candidates and historical derived results. The
+source migration head is `0018_m2_derived_result_provenance`.
 
-- the stable Invoice aggregate now points to immutable authoritative
-  InvoiceVersion snapshots and carries an optimistic row version;
-- existing valid invoices were safely backfilled by migration
-  `0014_m2_invoice_versions`, and new invoices atomically create Version 1;
-- API reads and current internal business consumers use the current
-  authoritative version without legacy-fact fallback;
-- controlled human corrections append N+1, preserve and copy the current line
-  snapshot, advance the pointer/row version under `If-Match` plus PostgreSQL
-  row locking, and commit version-aware audit evidence atomically; and
-- legacy correction dual writes have stopped.
-
-The immutable line-version structure exists, but current create/correction APIs
-do not yet author or edit line facts. Sections 25–31 and the corresponding
-unfinished section 32 acceptance requirements remain M2 work: document and
-evidence modeling, immutable extraction attempts/candidates, explicit
-promotion, derived-result input binding, fingerprint/staleness handling,
-lifecycle integration, frontend evidence/candidate/authority distinction and
-remaining integration/acceptance verification. M2 is not complete.
+M2 uses exact source InvoiceVersion IDs and modeled input checks for derived
+result freshness. It does not introduce a generic fingerprint system. Line
+snapshots and their copy-on-correction behavior exist; current create,
+correction and promotion APIs remain header-oriented. Deeper line authoring,
+future match/compliance dependencies, durable runtime and the complete Final
+V1 lifecycle remain later work. Correction records actor, reason and changed
+fields, but does not yet attach a correction-specific document reference.
+This implementation status does not declare
+the broader Final V1 product complete or production-ready.
 
 21. Invoice Aggregate
 

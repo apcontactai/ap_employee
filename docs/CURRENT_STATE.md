@@ -302,7 +302,7 @@ MUST BUILD.
 
 16. Invoice Persistence
 
-Status: PARTIAL — AUTHORITATIVE VERSION FOUNDATION IMPLEMENTED
+Status: DONE for M2 authority / PARTIAL for Final V1 lifecycle
 
 `Invoice` is now the stable organization-owned aggregate for identity,
 legal-entity ownership, lifecycle, the current-version pointer and optimistic
@@ -316,7 +316,7 @@ and controlled corrections do not dual-write them.
 
 17. Immutable Invoice Versions
 
-Status: IMPLEMENTED — M2 AUTHORITATIVE INVOICE FOUNDATION ACCEPTED
+Status: IMPLEMENTED — M2 AUTHORITATIVE INVOICE FOUNDATION
 
 The target architecture requires:
 
@@ -347,9 +347,10 @@ Status: PARTIAL — IMMUTABLE LINE-VERSION FOUNDATION IMPLEMENTED
 with an authoritative invoice version. A correction copies the complete
 current line snapshot into fresh N+1 rows; zero-line versions remain valid.
 
-Current invoice creation and correction APIs do not author or edit lines. The
-broader product remains header-oriented until later M2 evidence/extraction and
-promotion work supplies authoritative line data.
+Current creation, correction and promotion APIs remain header-oriented; they
+do not author or edit line facts. The versioned line structure and
+copy-on-correction behavior satisfy the M2 foundation, while meaningful line
+authoring and downstream use remain later work.
 
 Final V1 requires authoritative line-level data for meaningful:
 
@@ -360,8 +361,7 @@ TDS context;
 accounting;
 reconciliation.
 
-MUST BUILD the remaining line-authoring, evidence/promotion and downstream
-integration behavior.
+MUST BUILD line authoring and downstream integration in later milestones.
 
 19. Invoice Status Machine
 
@@ -392,7 +392,7 @@ Must be migrated deliberately rather than endlessly expanded.
 
 20. Invoice Workflow
 
-Status: PARTIAL / BROKEN
+Status: PARTIAL / BROKEN for the broader Final V1 runtime
 
 Current workflow supports operations such as:
 
@@ -418,25 +418,16 @@ It must migrate toward the target lifecycle/runtime architecture.
 
 21. Document Attachment
 
-Status: PARTIAL
+Status: DONE for M2 evidence foundation / PARTIAL for Final V1 intake
 
-Current implementation supports attaching invoice documents and persisting document metadata.
+The M2 Document and DocumentLink records give stored invoice evidence a
+stable identity, content hash for new evidence (unprovable legacy hashes stay
+NULL), source/security metadata, storage reference and tenant-safe links.
+Extraction attempts refer to this evidence. Document
+identity and evidence relationships are distinct from authoritative invoice
+facts. Production object storage, malware scanning, classification and
+multi-document intake remain later Final V1 work.
 
-It also attempts storage cleanup if DB persistence fails.
-
-Useful foundation.
-
-Final V1 still requires:
-
-production object storage;
-immutable document identity;
-cryptographic hashes;
-upload security;
-malware/security scanning;
-evidence relationships;
-document classification;
-multi-document intake;
-secure access.
 22. Production Document Storage
 
 Status: MISSING
@@ -499,7 +490,10 @@ stores extracted data;
 retains error information;
 avoids directly mutating authoritative invoice fields.
 
-This last property is an important architecture invariant worth preserving.
+Each attempt is preserved independently. Candidate fields and evidence anchors
+record the interpretation; downstream workflow failure does not relabel a
+completed extraction as failed. AI output remains non-authoritative until an
+explicit, authorized promotion creates a new InvoiceVersion.
 
 27. AI Extraction Trust Boundary
 
@@ -509,14 +503,19 @@ Current AI output is stored separately from the authoritative invoice.
 
 This is correct.
 
-The immutable invoice-version foundation now exists. Explicit candidate
-promotion and the complete evidence architecture do not yet exist.
+The immutable invoice-version foundation, candidate evidence and explicit
+human promotion now exist. Human acceptance of selected candidate-covered
+facts is recorded; promotion does not certify AI interpretation as correct.
+The fuller Final V1 evidence and intake architecture remains incomplete.
 
 28. Extraction Evidence
 
-Status: PARTIAL / INSUFFICIENT
+Status: DONE for M2 candidate evidence / PARTIAL for Final V1 depth
 
-Current extraction stores structured data and metadata.
+Immutable extraction attempts store candidate fields and evidence anchors,
+including modeled observed/normalized values and extraction context. The
+current scope is narrower than full Final V1 per-field evidence and line
+coverage.
 
 Final V1 requires much richer per-field evidence:
 
@@ -560,21 +559,25 @@ MUST BUILD.
 
 31. Confirmed Extraction State Bug
 
-Status: BROKEN
+Status: RESOLVED for the M2 immutable attempt path
 
-A completed extraction can later be relabeled FAILED if a downstream operation such as moving the invoice to review fails.
+The former path could relabel a completed extraction FAILED after a downstream
+operation such as moving the invoice to review failed. The M2 extraction
+attempt path keeps the completed attempt unchanged and records downstream
+failure separately.
 
-This violates the invariant:
+The former behavior violated the invariant:
 
 A completed extraction attempt remains a completed extraction attempt.
 
 Downstream workflow failure must be represented separately.
 
-MUST FIX during extraction/runtime redesign.
+The remaining extraction recovery and durable runtime work belongs to later
+milestones.
 
 32. Deterministic Invoice Validation
 
-Status: PARTIAL — CURRENT-VERSION INPUT CUTOVER IMPLEMENTED
+Status: PARTIAL for Final V1 depth / M2 provenance and freshness implemented
 
 Current deterministic validation infrastructure exists and is persisted.
 
@@ -584,10 +587,15 @@ However:
 
 exact validation depth remains limited relative to Final V1;
 multiple validation paths exist;
-validation reads the current authoritative invoice version, but persisted
-validation results are not yet bound to an input version/fingerprint;
-corrections do not yet invalidate or recompute historical validation results;
-validation result integration with Employee runtime is inconsistent.
+new validation results bind the exact source InvoiceVersion;
+legacy missing provenance remains unverified rather than inferred;
+authority changes make old version-bound results stale at read and workflow
+gate time, without rewriting history;
+persisted duplicate outcomes require a fresh duplicate query when current
+clearance is needed;
+the prototype Employee action planner and interpreter reject stale or
+unprovable validation proof.
+
 33. Human Review / Correction
 
 Status: IMPLEMENTED FOR THE CURRENT M2 CORRECTION FOUNDATION
@@ -604,12 +612,18 @@ whose legal entity remains unresolved (`NULL`) retains transitional
 organization-level correction authority under active membership and
 `invoice.correct`; no legal entity is inferred or assigned by correction.
 
-Dependent validation/reconciliation/approval-style results are not yet bound,
-invalidated or recomputed and remain later M2 work.
+M2 validation and reconciliation bind their source InvoiceVersion and become
+stale when correction advances authority. Current workflow gates reject stale
+supporting results. Approval and later financial-result dependencies remain
+separate future work.
+
+Correction records the actor, reason and changed-field list, but the current
+command does not attach a correction-specific source document or evidence
+reference. Existing invoice documents remain separately linked to the invoice.
 
 34. Current Reconciliation
 
-Status: PARTIAL — CURRENT-VERSION INPUT CUTOVER IMPLEMENTED
+Status: PARTIAL for Final V1 depth / M2 history and freshness implemented
 
 Current reconciliation compares current authoritative `InvoiceVersion` data
 against AI-extracted data.
@@ -624,9 +638,13 @@ This is useful as:
 
 Document/Extraction â†” Invoice reconciliation
 
-It is not the full Final V1 reconciliation subsystem, and its persisted results
-are not yet version/fingerprint-bound or automatically made stale after a
-correction.
+Each new run inserts a new historical row bound to the exact InvoiceVersion
+and immutable extraction used. Freshness compares that source with current
+authority and the observed normalized vendor name with the current vendor
+name. Legacy missing provenance/input is UNVERIFIED; changed modeled input is
+STALE. Latest run ordering is performed time then ID descending, and latest
+does not imply CURRENT. The fuller Final V1 reconciliation subsystem remains
+future work.
 
 35. PO Matching
 
@@ -953,37 +971,35 @@ MUST FIX through runtime redesign.
 
 62. Employee Planner
 
-Status: PARTIAL / BROKEN
+Status: PARTIAL for Final V1 runtime
 
 Current planner is deterministic and intentionally bounded, which is a useful direction.
 
-However, confirmed issues include:
+Remaining confirmed issues include:
 
 missing handler for planned exception investigation;
 unreachable initial processing path;
-historical completed actions treated as permanently satisfied;
 active/orphaned tasks not sufficiently incorporated;
-version/revision awareness absent.
+broader runtime version/revision awareness remains incomplete.
+
+Historical duplicate/validation actions are now checked for current proof.
 
 Final V1 should retain deterministic workflow-first planning while redesigning these behaviors.
 
 63. Historical Action Staleness
 
-Status: BROKEN
+Status: RESOLVED for M2 duplicate/validation action proof
 
-Current planner can treat:
-
-VALIDATE_INVOICE completed once
-
-as meaning:
-
-invoice never needs validation again
-
-even after human correction.
-
-This violates the Final V1 version/fingerprint architecture.
-
-MUST FIX.
+New completed CHECK_DUPLICATE and VALIDATE_INVOICE outputs record the source
+InvoiceVersion resolved after action start commits. Legacy missing, malformed,
+mismatched or stale provenance cannot satisfy the current planner or
+interpreter. Validation references must match the same invoice, tenant and
+source version. The persisted validation's duplicate observation must match a
+fresh execution of the existing duplicate rule even when validation failed;
+an old duplicate-only failure no longer suppresses validation after the
+duplicate disappears. Old
+EmployeeAction and APTask output remains historical; the durable runtime and
+other future action dependencies remain M3 work.
 
 64. Employee Decisioning
 
@@ -1579,14 +1595,18 @@ Examples:
 legacy VALIDATION_REQUIRED / VALIDATED states;
 prototype approval without complete financial authority controls (M1.2 adds the RBAC prerequisite only);
 synchronous long-running processing;
-historical action-type completion as permanent proof;
-mutable extraction outcome corruption;
+historical action-type completion as permanent proof (fixed for M2 duplicate
+and validation actions; broader action dependencies remain future work);
+mutable extraction outcome corruption (fixed for M2 immutable attempts);
 local production document storage;
 development identity headers;
-mock/localStorage frontend business state.
-107. Highest-Risk Confirmed Bugs
+mock/localStorage frontend business state (removed from the Overview invoice
+queue in M2 closure; other future UI work remains).
+107. Highest-Risk Confirmed Bugs and M2 Resolutions
 
-The current known high-priority defects include:
+This earlier audit tracked the following high-priority defects. Items fixed by
+M2 are marked as resolved; other entries need separate current-milestone
+assessment.
 
 1. production authentication absent
 
@@ -1598,7 +1618,8 @@ The current known high-priority defects include:
 
 5. failed Employee actions can leave tasks WORKING
 
-6. completed extraction can later become FAILED due to downstream failure
+6. completed extraction could become FAILED due to downstream failure — fixed
+   for M2 immutable extraction attempts
 
 7. /workflow/process does not perform its implied full pipeline
 
@@ -1606,7 +1627,8 @@ The current known high-priority defects include:
 
 9. INITIAL_INVOICE_PROCESSING is effectively unreachable
 
-10. historical completed actions block correct reprocessing after correction
+10. historical completed duplicate/validation actions blocked reprocessing
+    after correction — fixed for M2 action proof
 
 11. validation exception dedupe checks VENDOR but creates SYSTEM
 
@@ -2325,12 +2347,12 @@ OIDC provider/deployment has not been selected, configured or end-to-end
 validated; production secrets, infrastructure and launch controls remain
 separate work.
 
-136. M2 Authoritative Invoice Foundation — Documentation Checkpoint #1
+136. M2 Authoritative Invoice Foundation — Historical Checkpoint #1
 
-Status: IMPLEMENTED AND ACCEPTED / M2 REMAINS IN PROGRESS
+Status at this checkpoint: IMPLEMENTED AND ACCEPTED / M2 THEN IN PROGRESS
 
 Migration `0014_m2_invoice_versions` follows
-`0013_postgresql_tenant_rls` and is the current source Alembic head. It is
+`0013_postgresql_tenant_rls` and was the source Alembic head at that checkpoint. It is
 accepted and applied. It adds the stable invoice legal-entity/current-version/
 row-version foundation, immutable authoritative invoice and line-version
 tables, tenant-safe and same-invoice relationships, legacy Version 1 backfill,
@@ -2347,10 +2369,73 @@ and commits the new version, lines, pointer, row version and success audit as
 one unit. The correction implementation was accepted with the normal suite and
 real disposable-PostgreSQL concurrency validation.
 
-M2 is not complete. Remaining work includes the document/evidence foundation;
+At that checkpoint M2 was not complete. Remaining work then included the document/evidence foundation;
 immutable extraction attempts and candidates; explicit candidate-to-authority
 promotion; binding important derived results to input/version identities;
 fingerprints and stale-result detection/invalidation; frontend distinction
 among evidence, candidates and authoritative truth; lifecycle integration; and
 the remaining M2 integration and acceptance verification. AI/extraction output
-remains non-authoritative unless explicitly promoted under later policy.
+was non-authoritative unless explicitly promoted.
+
+137. M2 Final Implementation and Completion
+
+Status: M2 COMPLETE — FINAL INDEPENDENT ACCEPTANCE PASSED
+
+The current source migration head and primary development database revision
+are `0018_m2_derived_result_provenance`. No primary database migration is
+required for this documentation and UI consistency closure.
+
+M2 now keeps Invoice as stable identity and lifecycle, with an authoritative
+`current_version_id` pointing to immutable InvoiceVersion snapshots and
+InvoiceLineVersion history. Valid legacy invoices received a truthful initial
+version; new invoices create Version 1. Controlled human correction and
+explicit candidate promotion append N+1 rather than rewriting N. Correction
+records actor, reason and changes; promotion records selected candidate
+acceptance and durable `source_extraction_id`. Neither operation makes AI
+evidence authoritative without an explicit authorized act.
+
+Document/DocumentLink provide stable, tenant-scoped evidence identity,
+content hash for new evidence (legacy unknown hashes remain NULL),
+source/security metadata and storage reference. Immutable
+extraction attempts, candidate fields and evidence anchors preserve AI
+interpretation separately from invoice authority. Downstream failure does not
+rewrite a completed extraction attempt. The current create/correction/
+promotion flow is still header-oriented; deeper line authoring, production
+intake/storage and downstream matching remain later work.
+
+New validation and reconciliation results bind the exact source
+InvoiceVersion. Reconciliation also retains its immutable extraction input and
+appends a new row for every run. Historical rows are never rewritten to mark
+them stale. Read/gate-time freshness is CURRENT when modeled inputs are still
+current, STALE when proven inputs changed, and UNVERIFIED when legacy
+provenance or required input is missing. Persisted duplicate clearance is
+RECHECK_REQUIRED for current use until the existing duplicate query runs
+again. CURRENT describes input freshness, not a passing business outcome.
+Workflow readiness and review resolution reject stale supporting results;
+correction/promotion serialize authority changes on the stable Invoice row.
+The prototype Employee CHECK_DUPLICATE and VALIDATE_INVOICE action outputs
+carry server-written source provenance, and planner/interpreter checks prevent
+old or malformed proof from suppressing current work or producing CONTINUE.
+
+The invoice workspace distinguishes current authoritative truth, extraction
+candidate evidence and historical validation/reconciliation outcomes, including
+CURRENT, STALE, UNVERIFIED and RECHECK_REQUIRED. The Overview queue now reads
+the same authenticated organization invoice API as Invoices; it no longer
+displays demo/local-only invoices. Approval guidance reflects Approved and
+Completed statuses. Invoice lists and detail preserve the source currency,
+show unknown totals as unavailable, and do not invent a verified owner.
+Backend scope and legal-entity permissions remain
+enforced by existing authenticated API paths and PostgreSQL FORCE RLS.
+
+M2 is complete following final independent acceptance. This is not Final V1
+completion or a claim of production readiness. Known M2 limits:
+vendor-name freshness compares the
+current normalized value with the observed value and cannot detect an
+away-and-back rename; approval itself does not repeat the duplicate query
+after readiness; a failed historical validation stays historical if a later
+duplicate disappears, while its old action is rechecked and cannot suppress
+current validation; and the frontend does not invent version origin/history
+fields absent from its backend read contract. Human correction has actor,
+reason and changed-field audit evidence, but no correction-specific document
+reference. The explicit section 32 M2 acceptance list requires versioned
+corrections; richer evidence association remains a Final V1 depth question.

@@ -10,6 +10,8 @@ import { useParams } from "next/navigation";
 import AppShell from "../../AppShell";
 import InvoiceTrustHistory from "./InvoiceTrustHistory";
 import { useOrganizationApi } from "../../AuthProvider";
+import { approvalNoticeCopy } from "../../../lib/invoice-approval-copy";
+import { formatInvoiceAmount, unverifiedInvoiceOwner } from "../../../lib/invoice-display";
 import {
   authoritativeInvoiceDescription,
   extractionEvidenceDescription,
@@ -40,7 +42,7 @@ type Invoice = {
   invoiceNumber: string;
   vendor: string;
   date: string;
-  amount: number;
+  amount?: number;
   currency: string;
   subtotal?: number;
   tax?: number;
@@ -90,16 +92,6 @@ type ApiInvoiceExtraction = {
   created_at: string;
   updated_at: string;
 };
-
-const indianCurrency = new Intl.NumberFormat(
-  "en-IN",
-  {
-    style: "currency",
-    currency: "INR",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  },
-);
 
 function normalizeStatus(
   status: string,
@@ -208,40 +200,6 @@ function formatInvoiceDate(
   ).format(parsed);
 }
 
-function formatMoney(
-  value: number | undefined,
-  currency: string,
-): string {
-  if (
-    value === undefined ||
-    !Number.isFinite(value)
-  ) {
-    return "—";
-  }
-
-  if (currency === "UNKNOWN") {
-    return value.toFixed(2);
-  }
-
-  if (currency === "INR") {
-    return indianCurrency.format(value);
-  }
-
-  try {
-    return new Intl.NumberFormat(
-      "en-US",
-      {
-        style: "currency",
-        currency,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      },
-    ).format(value);
-  } catch {
-    return `${currency} ${value.toFixed(2)}`;
-  }
-}
-
 function mapApiInvoice(
   invoice: ApiInvoice,
   vendorMap: Map<string, ApiVendor>,
@@ -249,7 +207,7 @@ function mapApiInvoice(
   const amount =
     invoice.total === null ||
     invoice.total === undefined
-      ? 0
+      ? undefined
       : Number(invoice.total);
 
   const subtotal =
@@ -289,7 +247,7 @@ function mapApiInvoice(
     ),
     amount: Number.isFinite(amount)
       ? amount
-      : 0,
+      : undefined,
     currency,
     subtotal:
       Number.isFinite(subtotal)
@@ -1127,19 +1085,19 @@ export default function InvoiceDetailPage() {
   }
 
   const amount =
-    formatMoney(
+    formatInvoiceAmount(
       invoice.amount,
       invoice.currency,
     );
 
   const subtotal =
-    formatMoney(
+    formatInvoiceAmount(
       invoice.subtotal,
       invoice.currency,
     );
 
   const tax =
-    formatMoney(
+    formatInvoiceAmount(
       invoice.tax,
       invoice.currency,
     );
@@ -1431,7 +1389,7 @@ export default function InvoiceDetailPage() {
               </span>
 
               <span className="summary-value">
-                AI Employee
+                {unverifiedInvoiceOwner}
               </span>
             </div>
           </section>
@@ -1842,7 +1800,7 @@ export default function InvoiceDetailPage() {
 
                   <DetailRow
                     label="Owner"
-                    value="AI Employee"
+                    value={unverifiedInvoiceOwner}
                   />
 
                   <DetailRow
@@ -1868,16 +1826,8 @@ export default function InvoiceDetailPage() {
                 </div>
 
                 <div>
-                  <strong>
-                    Human approval remains required
-                  </strong>
-
-                  <p>
-                    The AP Employee can process and
-                    validate invoice information, but
-                    consequential approval remains a
-                    human-controlled action.
-                  </p>
+                  <strong>{approvalNoticeCopy(invoice.status).title}</strong>
+                  <p>{approvalNoticeCopy(invoice.status).description}</p>
                 </div>
               </section>
             </aside>

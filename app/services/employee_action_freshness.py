@@ -27,6 +27,24 @@ def _output_uuid(value: object) -> UUID | None:
         return None
 
 
+def _recorded_duplicate_outcome(validation: InvoiceValidation) -> str | None:
+    """Read the one duplicate observation from the persisted validation."""
+    outcomes: list[str] = []
+    for checks, expected_outcome in (
+        (validation.passed_checks, "passed"),
+        (validation.failed_checks, "failed"),
+        (validation.warnings, "warning"),
+    ):
+        if not isinstance(checks, list):
+            return None
+        for check in checks:
+            if isinstance(check, dict) and check.get("code") == "duplicate_invoice":
+                if check.get("outcome") != expected_outcome:
+                    return None
+                outcomes.append(expected_outcome)
+    return outcomes[0] if len(outcomes) == 1 else None
+
+
 def current_invoice_action_proof(
     db: Session, *, action: EmployeeAction, lock_invoice: bool = False
 ) -> bool:
@@ -81,7 +99,7 @@ def current_invoice_action_proof(
         if validation_id is None:
             return False
         validation = db.scalar(
-            select(InvoiceValidation.id).where(
+            select(InvoiceValidation).where(
                 InvoiceValidation.id == validation_id,
                 InvoiceValidation.organization_id == action.organization_id,
                 InvoiceValidation.invoice_id == invoice.id,
@@ -90,13 +108,23 @@ def current_invoice_action_proof(
         )
         if validation is None:
             return False
-        # Validation includes duplicate detection. Its old passed result is
-        # historical observation, so it cannot grant later clearance alone.
-        if output.get("is_valid") is True:
-            return check_duplicate_invoice(
-                db, invoice=invoice, current_version=version
-            ).outcome == "passed"
-        return True
+        failed_checks = output.get("failed_checks")
+        if (
+            not isinstance(failed_checks, list)
+            or failed_checks != validation.failed_checks
+            or not isinstance(output.get("is_valid"), bool)
+            or output["is_valid"] != (len(validation.failed_checks) == 0)
+        ):
+            return False
+        recorded_duplicate = _recorded_duplicate_outcome(validation)
+        if recorded_duplicate is None:
+            return False
+        # A failed duplicate observation can become obsolete without the
+        # invoice version moving, just as an old clean result can.
+        fresh_duplicate = check_duplicate_invoice(
+            db, invoice=invoice, current_version=version
+        )
+        return fresh_duplicate.outcome == recorded_duplicate
 
     duplicate_found = output.get("duplicate_found")
     if not isinstance(duplicate_found, bool):

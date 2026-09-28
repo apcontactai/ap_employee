@@ -8,7 +8,12 @@ import {
 } from "react";
 import { useParams } from "next/navigation";
 import AppShell from "../../AppShell";
+import InvoiceTrustHistory from "./InvoiceTrustHistory";
 import { useOrganizationApi } from "../../AuthProvider";
+import {
+  authoritativeInvoiceDescription,
+  extractionEvidenceDescription,
+} from "../../../lib/invoice-trust";
 
 type InvoiceStatus =
   | "Received"
@@ -30,6 +35,8 @@ type InvoiceTone =
 
 type Invoice = {
   id: string;
+  currentVersionId: string;
+  currentVersionNumber: number;
   invoiceNumber: string;
   vendor: string;
   date: string;
@@ -44,6 +51,8 @@ type Invoice = {
 
 type ApiInvoice = {
   id: string;
+  current_version_id: string;
+  current_version_number: number;
   organization_id: string;
   vendor_id: string;
   invoice_number: string | null;
@@ -80,31 +89,6 @@ type ApiInvoiceExtraction = {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
-};
-
-type ReconciliationOutcome =
-  | "match"
-  | "difference"
-  | "missing_from_extraction"
-  | "missing_from_record"
-  | "unknown"
-  | "not_comparable";
-
-type ApiReconciliationField = {
-  result: ReconciliationOutcome;
-  stored_value: string | number | null;
-  extracted_value: string | number | null;
-  message: string;
-};
-
-type ApiReconciliation = {
-  id: string;
-  organization_id: string;
-  invoice_id: string;
-  extraction_id: string;
-  overall_status: "match" | "difference" | "incomplete";
-  results: Record<string, ApiReconciliationField>;
-  performed_at: string;
 };
 
 const indianCurrency = new Intl.NumberFormat(
@@ -293,6 +277,8 @@ function mapApiInvoice(
 
   return {
     id: invoice.id,
+    currentVersionId: invoice.current_version_id,
+    currentVersionNumber: invoice.current_version_number,
     invoiceNumber,
     vendor: getVendorName(
       vendorMap.get(invoice.vendor_id),
@@ -451,58 +437,6 @@ function formatExtractionStatus(
     );
 }
 
-function formatReconciliationValue(
-  value: string | number | null,
-): string {
-  if (value === null || value === undefined || value === "") {
-    return "Not available";
-  }
-
-  return String(value);
-}
-
-function reconciliationLabel(
-  result: ReconciliationOutcome,
-): string {
-  switch (result) {
-    case "match":
-      return "Match";
-    case "difference":
-      return "Difference";
-    case "missing_from_extraction":
-      return "Missing from extraction";
-    case "missing_from_record":
-      return "Missing from record";
-    case "unknown":
-      return "Unknown";
-    case "not_comparable":
-      return "Not comparable";
-  }
-}
-
-function reconciliationTone(
-  result: ReconciliationOutcome,
-): "match" | "difference" | "incomplete" {
-  switch (result) {
-    case "match":
-      return "match";
-    case "difference":
-      return "difference";
-    default:
-      return "incomplete";
-  }
-}
-
-const reconciliationFields = [
-  ["vendor_name", "Vendor name"],
-  ["invoice_number", "Invoice number"],
-  ["invoice_date", "Invoice date"],
-  ["currency", "Currency"],
-  ["subtotal", "Subtotal"],
-  ["tax", "Tax"],
-  ["total", "Total"],
-] as const;
-
 function StatusBadge({
   tone,
   children,
@@ -606,14 +540,8 @@ export default function InvoiceDetailPage() {
       null,
     );
 
-  const [reconciliation, setReconciliation] =
-    useState<ApiReconciliation | null>(null);
-
-  const [reconciliationError, setReconciliationError] =
-    useState<string | null>(null);
-
-  const [isReconciliationLoading, setIsReconciliationLoading] =
-    useState(false);
+  const [historyRefreshKey, setHistoryRefreshKey] =
+    useState(0);
 
   const [extractionError, setExtractionError] =
     useState<string | null>(null);
@@ -724,6 +652,7 @@ export default function InvoiceDetailPage() {
         );
       }
     }
+    setHistoryRefreshKey((key) => key + 1);
   }
 
   useEffect(() => {
@@ -814,50 +743,9 @@ export default function InvoiceDetailPage() {
             );
           }
 
-          if (
-            !cancelled &&
-            latestExtraction.status
-              .trim()
-              .toLowerCase() === "completed"
-          ) {
-            setIsReconciliationLoading(true);
-            setReconciliationError(null);
-
-            try {
-              const result =
-                await organizationApi.fetch<ApiReconciliation>(
-                  `/invoices/${apiInvoice.id}/reconciliation?extraction_id=${encodeURIComponent(latestExtraction.id)}`,
-                  {
-                    method: "POST",
-                  },
-                );
-
-              if (!cancelled) {
-                setReconciliation(result);
-              }
-            } catch (error) {
-              if (!cancelled) {
-                setReconciliation(null);
-                setReconciliationError(
-                  error instanceof Error
-                    ? error.message
-                    : "Failed to reconcile the invoice.",
-                );
-              }
-            } finally {
-              if (!cancelled) {
-                setIsReconciliationLoading(false);
-              }
-            }
-          } else if (!cancelled) {
-            setReconciliation(null);
-            setReconciliationError(null);
-          }
         } catch (error) {
           if (!cancelled) {
             setExtraction(null);
-            setReconciliation(null);
-            setReconciliationError(null);
 
             if (
               error instanceof Error &&
@@ -1596,14 +1484,16 @@ export default function InvoiceDetailPage() {
                     </h2>
 
                     <p>
-                      Structured information
-                      currently stored for this
-                      invoice.
+                      {authoritativeInvoiceDescription}
                     </p>
                   </div>
                 </div>
 
                 <div className="details-grid">
+                  <DetailRow
+                    label="Authoritative version"
+                    value={`Version ${invoice.currentVersionNumber} — current invoice truth`}
+                  />
                   <DetailRow
                     label="Invoice number"
                     value={
@@ -1707,8 +1597,7 @@ export default function InvoiceDetailPage() {
                     </h2>
 
                     <p>
-                      Latest structured data extracted
-                      from the source document.
+                      {extractionEvidenceDescription}
                     </p>
                   </div>
 
@@ -1880,224 +1769,17 @@ export default function InvoiceDetailPage() {
                 )}
               </section>
 
-              <section className="card reconciliation-card">
-                <div className="card-header">
-                  <div>
-                    <h2>
-                      Reconciliation
-                    </h2>
-
-                    <p>
-                      Comparison between the stored invoice record and the latest AI extraction.
-                    </p>
-                  </div>
-
-                  {reconciliation && (
-                    <span
-                      className={`reconciliation-overall ${reconciliation.overall_status}`}
-                    >
-                      {reconciliation.overall_status === "match"
-                        ? "All fields match"
-                        : reconciliation.overall_status === "incomplete"
-                          ? "Review required"
-                          : "Differences found"}
-                    </span>
-                  )}
-                </div>
-
-                {isReconciliationLoading && (
-                  <div className="reconciliation-state">
-                    <span className="reconciliation-state-icon">◌</span>
-                    <strong>Reconciling invoice data</strong>
-                    <span>
-                      Comparing the stored record with the latest completed extraction.
-                    </span>
-                  </div>
-                )}
-
-                {reconciliationError && (
-                  <div className="reconciliation-error">
-                    <strong>Reconciliation unavailable</strong>
-                    <span>{reconciliationError}</span>
-                  </div>
-                )}
-
-                {!isReconciliationLoading &&
-                  !reconciliation &&
-                  !reconciliationError && (
-                    <div className="reconciliation-state">
-                      <strong>No reconciliation available</strong>
-                      <span>
-                        A completed AI extraction is required before the invoice can be reconciled.
-                      </span>
-                    </div>
-                  )}
-
-                {reconciliation && (
-                  <div className="reconciliation-table">
-                    <div className="reconciliation-grid reconciliation-header">
-                      <span>Field</span>
-                      <span>Stored record</span>
-                      <span>AI extraction</span>
-                      <span>Result</span>
-                    </div>
-
-                    {reconciliationFields.map(
-                      ([field, label]) => {
-                        const result =
-                          reconciliation.results[field];
-
-                        if (!result) {
-                          return null;
-                        }
-
-                        const tone =
-                          reconciliationTone(result.result);
-
-                        return (
-                          <div
-                            className="reconciliation-grid reconciliation-row"
-                            key={field}
-                          >
-                            <div className="reconciliation-field">
-                              {label}
-                            </div>
-
-                            <div className="reconciliation-value">
-                              {formatReconciliationValue(
-                                result.stored_value,
-                              )}
-                            </div>
-
-                            <div className="reconciliation-value">
-                              {formatReconciliationValue(
-                                result.extracted_value,
-                              )}
-                            </div>
-
-                            <div>
-                              <span
-                                className={`reconciliation-result ${tone}`}
-                              >
-                                {reconciliationLabel(
-                                  result.result,
-                                )}
-                              </span>
-
-                              <span className="reconciliation-message">
-                                {result.message}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      },
-                    )}
-                  </div>
-                )}
-              </section>
-
-              <section className="card">
-                <div className="card-header">
-                  <div>
-                    <h2>
-                      Validation
-                    </h2>
-
-                    <p>
-                      Deterministic checks used to
-                      establish invoice readiness.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="validation-list">
-                  <div className="validation-row">
-                    <div className="validation-symbol">
-                      ✓
-                    </div>
-
-                    <div>
-                      <strong>
-                        Invoice record loaded
-                      </strong>
-
-                      <span>
-                        Invoice belongs to the
-                        current organization.
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="validation-row">
-                    <div className="validation-symbol">
-                      ✓
-                    </div>
-
-                    <div>
-                      <strong>
-                        Structured invoice data
-                      </strong>
-
-                      <span>
-                        Core invoice fields are
-                        available from the backend
-                        record.
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="validation-row">
-                    <div
-                      className={`validation-symbol ${
-                        extractionValidation.isValid ===
-                        false
-                          ? "validation-failed"
-                          : ""
-                      }`}
-                    >
-                      {extractionValidation.isValid ===
-                      false
-                        ? "!"
-                        : "✓"}
-                    </div>
-
-                    <div>
-                      <strong>
-                        Extraction validation
-                      </strong>
-
-                      <span>
-                        {extraction
-                          ? extractionValidation.isValid ===
-                            false
-                            ? "The latest AI extraction contains data that requires human review."
-                            : extractionValidation.isValid ===
-                                true
-                              ? "The latest AI extraction passed its structural validation checks."
-                              : "The latest AI extraction has no recorded validation result."
-                          : "No AI extraction is available yet."}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="validation-row">
-                    <div className="validation-symbol">
-                      ✓
-                    </div>
-
-                    <div>
-                      <strong>
-                        Workflow state
-                      </strong>
-
-                      <span>
-                        Current state is{" "}
-                        {invoice.status.toLowerCase()}.
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </section>
+              <InvoiceTrustHistory
+                key={`${invoice.id}:${invoice.currentVersionId}:${historyRefreshKey}`}
+                invoiceId={invoice.id}
+                currentVersionId={invoice.currentVersionId}
+                currentVersionNumber={invoice.currentVersionNumber}
+                latestExtractionId={
+                  extraction?.status.toLowerCase() === "completed"
+                    ? extraction.id
+                    : null
+                }
+              />
             </div>
 
             <aside className="side-column">

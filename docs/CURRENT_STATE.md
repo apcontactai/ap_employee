@@ -1230,12 +1230,13 @@ MUST BUILD.
 
 81. Durable Background Jobs
 
-Status: PARTIAL — M3 Slice 1 COMPLETE; worker execution and recovery remain
+Status: PARTIAL — M3 Slices 1–2 COMPLETE; worker execution and recovery remain
 
-The source now defines tenant-owned BackgroundJob and append-only
-BackgroundJobRun records, a PostgreSQL migration, and a narrow registered-job
-enqueue service. Current important AP work is still dependent on synchronous
-service/API execution. No worker, claim, retry, recovery or scheduler exists.
+The source defines tenant-owned BackgroundJob and append-oriented
+BackgroundJobRun records, registered transactional enqueue, and atomic
+per-tenant PostgreSQL claiming with an open attempt, bounded lease and fencing
+identity. Current important AP work is still dependent on synchronous
+service/API execution. No worker execution, retry, recovery or scheduler exists.
 
 Final V1 requires PostgreSQL-backed durable jobs with:
 
@@ -2488,3 +2489,68 @@ execution behavior, scheduler, transactional outbox or controlled Employee
 runtime conversion. M3 is not complete. Next planned work is M3 Slice 2 —
 atomic per-tenant worker claim plus bounded lease/attempt creation/fencing
 foundation.
+
+139. M3 Slice 2 — Atomic Tenant Job Claim and Lease Foundation
+
+Status: COMPLETE — M3 SLICE 2 ACCEPTANCE PASSED
+
+Source migration head is `0020_background_job_claim_attempts`, following
+`0019_background_job_foundation`. The primary development database
+`ap_employee` is at `0020_background_job_claim_attempts`. Migration
+`0019_background_job_foundation` → `0020_background_job_claim_attempts` was
+applied successfully, and primary migration verification passed.
+
+Primary verification confirmed that BackgroundJobRun supports open attempts
+with NULL `finished_at`, `outcome` and `failure`, with the structural
+open/closed-attempt CHECK constraint. `background_jobs` and
+`background_job_runs` remain owned by `ap_employee_migration`; RLS and FORCE
+RLS remain enabled, with tenant-isolation policies present. Runtime role
+`ap_employee_user` retains SELECT and INSERT on both tables. It has no broad
+table UPDATE and no DELETE grant. `background_jobs` has column-level UPDATE
+only for `status`, `attempt_count`, `lease_owner`, `lease_expires_at` and
+`updated_at`. `background_job_runs` has no runtime UPDATE or DELETE.
+
+Live migration and test validation used only the explicit disposable
+`ap_employee_test` database.
+
+`claim_next_job` uses the caller's validated tenant Session and PostgreSQL
+`FOR UPDATE SKIP LOCKED` to select one due, registered
+`AP_WORK_ITEM_STEP` version 1 PENDING job ordered by run-after then ID. It
+atomically changes the job to RUNNING, increments its attempt count, sets a
+bounded lease and inserts one open BackgroundJobRun. PostgreSQL live-clock
+time establishes the attempt start and expiry, avoiding transaction-start
+clock drift. The default lease is the job timeout plus 30 seconds (330 seconds
+for the current registered type); an explicit lease must cover that minimum
+and be no more than 3,600 seconds. The immutable claim result carries tenant,
+job and run IDs, attempt number, lease owner and expiry for later fencing.
+The caller alone commits or rolls back; no work executes in this slice.
+
+Migration 0020 permits null `finished_at` and `outcome` for an open run, with a
+check requiring `failure` to be null too. Existing valid closed runs remain
+valid. Downgrade refuses while open runs exist. The runtime role retains
+SELECT and INSERT on both job tables, gains column-level UPDATE only for the
+five job claim-transition columns, and still has no broad job UPDATE or
+job/run DELETE or run UPDATE. Migration ownership, ENABLE/FORCE RLS, tenant
+policies and the composite run-to-job tenant relationship remain in force.
+
+Slice 2 provides tenant-scoped `claim_next_job`, PostgreSQL
+`FOR UPDATE SKIP LOCKED`, deterministic due-job ordering, PENDING-only
+eligibility, attempt-count increment, RUNNING transition, bounded lease
+creation, open BackgroundJobRun creation, caller-owned transaction semantics,
+rollback atomicity, immutable claim identity carrying run ID plus attempt
+number for later fencing, and column-limited runtime UPDATE authority.
+
+Validation: focused Slice 2 live PostgreSQL suite — 9 passed, 0 skipped,
+0 failed; historical Slice 1 PostgreSQL suite — 6 passed, 0 skipped, 0 failed;
+affected background-job, migration and tenant/RLS regressions — 55 passed,
+0 skipped, 0 failed; full backend suite — 522 passed, 0 skipped, 0 failed,
+64 warnings. Tests exercised separate PostgreSQL connections for competing
+workers and `SKIP LOCKED` progress, rollback atomicity, cross-tenant denial,
+exact column grants, FORCE RLS/ownership and downgrade refusal/preservation.
+Independent read-only review result: `M3 SLICE 2 ACCEPTANCE: PASS`.
+
+Slice 2 does not implement worker daemon/loop, AP work execution,
+completion/failure transitions, retry/backoff, stale-lease recovery, lease
+renewal/heartbeat, dead-letter processing, scheduler, reminders, integration
+polling, transactional outbox, Employee runtime conversion or frontend work.
+Slice 2 is complete; M3 is not complete.

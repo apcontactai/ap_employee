@@ -2353,7 +2353,7 @@ class BackgroundJob(TimestampMixin, Base):
 
 
 class BackgroundJobRun(Base):
-    """Append-only record written when an execution attempt reaches an outcome."""
+    """Append-oriented attempt history, opened atomically with a job claim."""
 
     __tablename__ = "background_job_runs"
 
@@ -2365,10 +2365,10 @@ class BackgroundJobRun(Base):
     attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
     lease_owner: Mapped[str] = mapped_column(String(128), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    outcome: Mapped[BackgroundJobRunOutcome] = mapped_column(
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[BackgroundJobRunOutcome | None] = mapped_column(
         Enum(BackgroundJobRunOutcome, name="background_job_run_outcome",
-             native_enum=False, length=30, create_constraint=False), nullable=False
+             native_enum=False, length=30, create_constraint=False)
     )
     failure: Mapped[dict[str, object] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(
@@ -2385,6 +2385,11 @@ class BackgroundJobRun(Base):
                          name="uq_background_job_runs_job_attempt"),
         CheckConstraint("attempt_number >= 1", name="ck_background_job_runs_attempt"),
         CheckConstraint("finished_at >= started_at", name="ck_background_job_runs_time"),
+        CheckConstraint(
+            "(finished_at IS NULL AND outcome IS NULL AND failure IS NULL) "
+            "OR (finished_at IS NOT NULL AND outcome IS NOT NULL)",
+            name="ck_background_job_runs_open_or_closed",
+        ),
         CheckConstraint("length(trim(lease_owner)) > 0", name="ck_background_job_runs_owner"),
         CheckConstraint(
             "outcome IN ('COMPLETED', 'RETRY', 'DEAD_LETTER', "

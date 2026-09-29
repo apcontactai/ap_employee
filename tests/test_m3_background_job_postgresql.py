@@ -40,7 +40,7 @@ TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 
 def test_job_schema_is_current_head_and_tenant_safe():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == [HEAD]
+    assert script.get_heads() == ["0020_background_job_claim_attempts"]
     assert script.get_revision(HEAD).down_revision == PREVIOUS
     jobs = Base.metadata.tables["background_jobs"]
     runs = Base.metadata.tables["background_job_runs"]
@@ -86,9 +86,8 @@ def _safe_urls():
     assert TEST_DATABASE_URL is not None and TEST_RUNTIME_DATABASE_URL is not None
     migration = make_url(TEST_DATABASE_URL)
     runtime = make_url(TEST_RUNTIME_DATABASE_URL)
-    forbidden = {None, "ap_employee", "postgres", "template0", "template1"}
     assert migration.get_backend_name() == runtime.get_backend_name() == "postgresql"
-    assert migration.database not in forbidden and runtime.database == migration.database
+    assert migration.database == runtime.database == "ap_employee_test"
     assert runtime.host == migration.host and runtime.port == migration.port
     assert migration.username == "ap_employee_migration"
     assert runtime.username == "ap_employee_user"

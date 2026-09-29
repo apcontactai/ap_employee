@@ -1230,15 +1230,16 @@ MUST BUILD.
 
 81. Durable Background Jobs
 
-Status: PARTIAL — M3 Slices 1–3 COMPLETE; worker execution and recovery remain
+Status: PARTIAL — M3 Slices 1–4 COMPLETE; worker execution and controlled Employee runtime remain
 
 The source defines tenant-owned BackgroundJob and append-oriented
 BackgroundJobRun records, registered transactional enqueue, and atomic
 per-tenant PostgreSQL claiming with an open attempt, bounded lease and fencing
 identity. Slice 3 adds fenced completion and technical-failure finalization
-of a claimed attempt. Current important AP work is still dependent on
-synchronous service/API execution. No worker execution, retry, recovery or
-scheduler exists.
+of a claimed attempt. Slice 4 adds bounded technical retry disposition,
+due RETRY claims, expired-lease recovery and dead-letter disposition.
+Current important AP work is still dependent on synchronous service/API
+execution. No worker execution or scheduler process exists.
 
 Final V1 requires PostgreSQL-backed durable jobs with:
 
@@ -2619,3 +2620,84 @@ stale-lease recovery, lease renewal/heartbeat, max-attempt disposition,
 dead-letter processing, cancellation behavior, scheduler/reminders,
 integration polling, transactional outbox, Employee runtime conversion or
 frontend work. M3 is not complete.
+
+141. M3 Slice 4 — Bounded Technical Retry and Lease Recovery
+
+Status: COMPLETE — M3 SLICE 4 ACCEPTANCE PASSED
+
+Source migration head is `0022_background_job_retry_recovery`, following
+`0021_background_job_finalization`. The primary development database
+`ap_employee` is at `0022_background_job_retry_recovery`. Migration
+`0021_background_job_finalization` → `0022_background_job_retry_recovery`
+was applied and primary migration verification passed. Live validation used
+only the explicit disposable `ap_employee_test` database.
+
+`disposition_failed_job` locks a tenant-owned FAILED_TECHNICAL job and
+checks its closed current run and matching controlled failure evidence.
+For registered `AP_WORK_ITEM_STEP` v1, the existing maximum is three total
+attempts. Only `TRANSIENT_PRE_EXECUTION_FAILURE`, positively known to have
+occurred before any consequential handler effect, is retryable. Remaining
+attempts use deterministic PostgreSQL-time backoff of 30 seconds after the
+first attempt and 60 seconds after the second; disposition leaves the attempt
+count and closed run unchanged. `EXECUTION_ERROR` and `TIMEOUT` have unknown
+external outcomes and go to DEAD_LETTER without automatic replay. Exhausted
+attempts also go to DEAD_LETTER. Due RETRY jobs can be claimed with the same
+tenant-scoped `FOR UPDATE SKIP LOCKED` path, receiving a new run and higher
+attempt number.
+
+`recover_next_expired_job` selects one expired tenant-owned RUNNING job with
+`FOR UPDATE SKIP LOCKED`, then locks its open current run in job → run order.
+It uses a fresh PostgreSQL `clock_timestamp()` after locking, closes the
+abandoned attempt once as LEASE_EXPIRED with controlled TIMEOUT evidence,
+clears the lease, and applies disposition in the same caller-owned transaction.
+For the current registered job type, recovery dead-letters the job because
+an expired lease does not establish that consequential work had no effect.
+The old claim cannot pass Slice 3 fencing after recovery. Neither service
+commits internally.
+
+Migration 0022 extends the exact JSONB technical-failure checks with the
+one controlled pre-execution code, requires an exact TIMEOUT payload for
+new or updated LEASE_EXPIRED run history, and preserves valid 0021
+LEASE_EXPIRED rows unchanged with a PostgreSQL NOT VALID CHECK. It adds a
+tenant-scoped partial expired-lease index,
+and permits only column-level runtime UPDATE of `background_jobs.run_after`
+beyond prior grants. The restrictive run-history UPDATE policy now permits
+one-time closure as LEASE_EXPIRED while keeping closed runs and identity
+columns immutable to runtime. RLS, FORCE RLS, migration-role ownership,
+and tenant policies remain in force. Both job tables are owned by
+`ap_employee_migration`; runtime role `ap_employee_user` retains SELECT and
+INSERT on both, has no table-wide UPDATE or DELETE, and has column-level
+UPDATE only on `background_jobs.status`, `attempt_count`, `lease_owner`,
+`lease_expires_at`, `updated_at`, `last_failure`, and `run_after`, plus
+`background_job_runs.finished_at`, `outcome`, and `failure`. Downgrade
+refuses active RETRY jobs, new technical-failure payloads or LEASE_EXPIRED
+history.
+
+Primary verification confirms the controlled
+`TRANSIENT_PRE_EXECUTION_FAILURE` vocabulary alongside the existing
+`EXECUTION_ERROR` and `TIMEOUT` codes, the LEASE_EXPIRED structural rule,
+and the expired-RUNNING lookup index. RLS is enabled and FORCE RLS remains
+enabled on both job tables.
+
+Final validation: Slice 4 PostgreSQL — 15 passed, 0 skipped, 0 failed; Slice 3
+PostgreSQL regression — 12 passed, 0 skipped, 0 failed; Slice 2 PostgreSQL
+regression — 9 passed, 0 skipped, 0 failed; Slice 1 PostgreSQL regression —
+6 passed, 0 skipped, 0 failed; affected regressions — 52 passed, 0 skipped,
+0 failed; full backend — 549 passed, 0 skipped, 0 failed. Independent review:
+`M3 SLICE 4 ACCEPTANCE: PASS`.
+
+Slice 4 provides deterministic FAILED_TECHNICAL disposition; retry only for
+positively known `TRANSIENT_PRE_EXECUTION_FAILURE`; fail-closed DEAD_LETTER
+disposition for `EXECUTION_ERROR` and `TIMEOUT` in current
+`AP_WORK_ITEM_STEP` v1; deterministic PostgreSQL-time backoff; due RETRY
+claiming with monotonic new attempts; expired RUNNING lease recovery and
+LEASE_EXPIRED run closure; preserved stale-worker fencing; attempt exhaustion
+to DEAD_LETTER; caller-owned transaction semantics; and concurrency-safe
+recovery and disposition.
+
+Cancellation remains deferred. No worker daemon/process loop, AP business
+execution, AP/business exception retry, lease renewal/heartbeat, general
+scheduler, reminders, integration polling, transactional outbox,
+WorkItem/Task/Action runtime redesign, registered action gate, Employee
+runtime conversion, frontend work or launch observability is implemented.
+M3 is not complete.

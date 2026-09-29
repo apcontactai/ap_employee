@@ -46,7 +46,7 @@ def test_oidc_login_transaction_migration_is_narrow_and_matches_orm():
 
 def test_postgresql_offline_oidc_login_sql_and_single_head(monkeypatch):
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0021_background_job_finalization"]
+    assert script.get_heads() == ["0022_background_job_retry_recovery"]
     assert (
         script.get_revision("0011_oidc_login_transactions").down_revision
         == "0010_browser_sessions"

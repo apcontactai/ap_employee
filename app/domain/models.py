@@ -2353,10 +2353,13 @@ class BackgroundJob(TimestampMixin, Base):
         CheckConstraint(
             "status <> 'FAILED_TECHNICAL' OR COALESCE((last_failure IN ("
             "'{\"kind\":\"TECHNICAL\",\"code\":\"EXECUTION_ERROR\"}'::jsonb, "
-            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb)), false)",
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb, "
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TRANSIENT_PRE_EXECUTION_FAILURE\"}'::jsonb)), false)",
             name="ck_background_jobs_technical_failure",
         ).ddl_if(dialect="postgresql"),
         Index("ix_background_jobs_due", "organization_id", "status", "run_after", "id"),
+        Index("ix_background_jobs_expired_lease", "organization_id", "lease_expires_at", "id",
+              postgresql_where=text("status = 'RUNNING'")),
     )
 
 
@@ -2407,8 +2410,14 @@ class BackgroundJobRun(Base):
         CheckConstraint(
             "outcome <> 'FAILED_TECHNICAL' OR COALESCE((failure IN ("
             "'{\"kind\":\"TECHNICAL\",\"code\":\"EXECUTION_ERROR\"}'::jsonb, "
-            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb)), false)",
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb, "
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TRANSIENT_PRE_EXECUTION_FAILURE\"}'::jsonb)), false)",
             name="ck_background_job_runs_technical_failure",
+        ).ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            "outcome <> 'LEASE_EXPIRED' OR COALESCE((failure = "
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb), false)",
+            name="ck_background_job_runs_lease_expired_failure",
         ).ddl_if(dialect="postgresql"),
         CheckConstraint("length(trim(lease_owner)) > 0", name="ck_background_job_runs_owner"),
         CheckConstraint(

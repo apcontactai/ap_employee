@@ -67,7 +67,9 @@ def claim_next_job(
             BackgroundJob.organization_id == organization_id,
             BackgroundJob.job_type == JobType.AP_WORK_ITEM_STEP.value,
             BackgroundJob.payload_version == definition.payload_version,
-            BackgroundJob.status == BackgroundJobStatus.PENDING,
+            BackgroundJob.max_attempts == definition.max_attempts,
+            BackgroundJob.timeout_seconds == definition.timeout_seconds,
+            BackgroundJob.status.in_((BackgroundJobStatus.PENDING, BackgroundJobStatus.RETRY)),
             BackgroundJob.run_after <= func.clock_timestamp(),
             BackgroundJob.attempt_count < BackgroundJob.max_attempts,
         )

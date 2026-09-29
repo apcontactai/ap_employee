@@ -283,7 +283,7 @@ def test_due_state_attempt_and_registration_filters(pg_claim_database, tenant):
         ("COMPLETED", 1, None, None),
         ("DEAD_LETTER", 1, None, None),
         ("CANCELLED", 0, None, None),
-        ("RETRY", 1, None, None),
+        ("RETRY", 1, None, None),  # set not due below; due RETRY is covered by Slice 4
         ("RETRY", 3, None, None),  # exhausted; PENDING with count > 0 is forbidden by 0019
         ("RUNNING", 1, "expired-worker", datetime(2020, 1, 1, tzinfo=timezone.utc)),
     )
@@ -297,6 +297,9 @@ def test_due_state_attempt_and_registration_filters(pg_claim_database, tenant):
                 "lease_owner=:owner, lease_expires_at=:expiry WHERE id=:id"
             ), {"status": status, "count": count, "owner": owner,
                 "expiry": expiry, "id": job_id})
+        connection.execute(text(
+            "UPDATE background_jobs SET run_after='2100-01-01' WHERE id=:id"
+        ), {"id": state_ids[3]})
         connection.execute(text(
             "UPDATE background_jobs SET payload_version=2 WHERE id=:id"
         ), {"id": wrong_version})

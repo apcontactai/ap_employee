@@ -18,6 +18,7 @@ from app.services.background_job_claims import ClaimedJob
 class TechnicalFailureCode(str, Enum):
     EXECUTION_ERROR = "EXECUTION_ERROR"
     TIMEOUT = "TIMEOUT"
+    TRANSIENT_PRE_EXECUTION_FAILURE = "TRANSIENT_PRE_EXECUTION_FAILURE"
 
 
 @dataclass(frozen=True)

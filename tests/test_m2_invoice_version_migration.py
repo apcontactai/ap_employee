@@ -200,7 +200,7 @@ def migrated_database() -> tuple[Engine, LegacyData]:
 
 def test_source_chain_has_one_new_head():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0021_background_job_finalization"]
+    assert script.get_heads() == ["0022_background_job_retry_recovery"]
     assert (
         script.get_revision("0014_m2_invoice_versions").down_revision
         == "0013_postgresql_tenant_rls"

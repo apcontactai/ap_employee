@@ -91,6 +91,23 @@ class WorkItemType(str, Enum):
     INVOICE = "INVOICE"
 
 
+class BackgroundJobStatus(str, Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    RETRY = "RETRY"
+    COMPLETED = "COMPLETED"
+    DEAD_LETTER = "DEAD_LETTER"
+    CANCELLED = "CANCELLED"
+
+
+class BackgroundJobRunOutcome(str, Enum):
+    COMPLETED = "COMPLETED"
+    RETRY = "RETRY"
+    DEAD_LETTER = "DEAD_LETTER"
+    LEASE_EXPIRED = "LEASE_EXPIRED"
+    CANCELLED = "CANCELLED"
+
+
 class WorkItemStatus(str, Enum):
     NEW = "NEW"
     WORKING = "WORKING"

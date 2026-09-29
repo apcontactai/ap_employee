@@ -1230,9 +1230,12 @@ MUST BUILD.
 
 81. Durable Background Jobs
 
-Status: MISSING
+Status: PARTIAL — M3 Slice 1 COMPLETE; worker execution and recovery remain
 
-Current important work is too dependent on synchronous service/API execution.
+The source now defines tenant-owned BackgroundJob and append-only
+BackgroundJobRun records, a PostgreSQL migration, and a narrow registered-job
+enqueue service. Current important AP work is still dependent on synchronous
+service/API execution. No worker, claim, retry, recovery or scheduler exists.
 
 Final V1 requires PostgreSQL-backed durable jobs with:
 
@@ -1256,7 +1259,7 @@ MUST BUILD where domain transaction â†’ asynchronous work reliability requi
 
 83. Idempotency
 
-Status: MISSING / INSUFFICIENT
+Status: PARTIAL — tenant/job-type scoped durable-job creation only
 
 Final V1 requires explicit idempotency for consequential/retryable operations.
 
@@ -2439,3 +2442,49 @@ fields absent from its backend read contract. Human correction has actor,
 reason and changed-field audit evidence, but no correction-specific document
 reference. The explicit section 32 M2 acceptance list requires versioned
 corrections; richer evidence association remains a Final V1 depth question.
+
+138. M3 Slice 1 — Durable Job State and Transactional Creation
+
+Status: COMPLETE — M3 SLICE 1 ACCEPTANCE PASSED
+
+M3 — Durable Execution & Controlled Employee Runtime has completed its first
+bounded slice: durable background-job state and safe transactional creation.
+Source migration head is `0019_background_job_foundation`. The primary
+development database `ap_employee` is at
+`0019_background_job_foundation`; migration 0018 → 0019 was applied
+successfully.
+
+Primary verification confirmed that `background_jobs` and
+`background_job_runs` exist and are owned by `ap_employee_migration`. Both
+tables have RLS enabled, FORCE RLS enabled and tenant-isolation policies. The
+runtime role `ap_employee_user` has exactly SELECT and INSERT on both tables,
+with no UPDATE or DELETE grants.
+
+The only registered creation type is `AP_WORK_ITEM_STEP`, version 1, carrying
+the durable APWorkItem UUID reference. Registration validates its typed payload
+and same-tenant APWorkItem existence. The job begins PENDING with zero
+attempts. The enqueue service uses the caller's validated-tenant Session and
+does not commit internally, so the caller's business change and job commit or
+roll back together. Savepoint-based insertion and database uniqueness arbitrate
+concurrent tenant/job-scoped idempotency keys. A matching key returns the
+existing job; reuse for different work is rejected. Job-level idempotency is
+not an exactly-once guarantee for future business handlers.
+
+Slice 1 includes the BackgroundJob durable-state foundation,
+BackgroundJobRun attempt-history foundation, registered `AP_WORK_ITEM_STEP` v1
+creation contract, typed reference payload, same-tenant APWorkItem validation,
+caller-owned transaction semantics, savepoint-based concurrent idempotency
+handling and tenant-scoped RLS/grant foundation.
+
+Final live PostgreSQL validation passed: the focused M3 PostgreSQL suite passed
+6 tests with 0 skipped and 0 failures. The full backend suite, using explicit
+disposable PostgreSQL URLs and disposable database `ap_employee_test`, passed
+513 tests with 0 skipped, 0 failures and 58 warnings. Independent read-only
+review result: `M3 SLICE 1 ACCEPTANCE: PASS`.
+
+Slice 1 does not implement worker execution, atomic claim / `SKIP LOCKED`,
+lease renewal or fencing, retry/backoff, stale-lease recovery, dead-letter
+execution behavior, scheduler, transactional outbox or controlled Employee
+runtime conversion. M3 is not complete. Next planned work is M3 Slice 2 —
+atomic per-tenant worker claim plus bounded lease/attempt creation/fencing
+foundation.

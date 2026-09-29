@@ -95,6 +95,8 @@ PROTECTED_TABLES = {
     "ap_exceptions",
     "policies",
     "registrations",
+    "background_jobs",
+    "background_job_runs",
 }
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,

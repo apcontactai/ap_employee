@@ -29,6 +29,8 @@ from sqlalchemy.types import Uuid
 from app.db.base import Base
 from app.domain.enums import (
     ActionStatus,
+    BackgroundJobRunOutcome,
+    BackgroundJobStatus,
     DocumentSecurityStatus,
     DocumentSource,
     EmployeeStatus,
@@ -2286,4 +2288,108 @@ class Policy(TimestampMixin, Base):
             "policy_type",
             "status",
         ),
+    )
+
+
+class BackgroundJob(TimestampMixin, Base):
+    """Tenant-owned durable work; execution is introduced in a later slice."""
+
+    __tablename__ = "background_jobs"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    job_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    correlation_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(256), nullable=False)
+    status: Mapped[BackgroundJobStatus] = mapped_column(
+        Enum(BackgroundJobStatus, name="background_job_status", native_enum=False,
+             length=30, create_constraint=False),
+        nullable=False, default=BackgroundJobStatus.PENDING,
+        server_default=text("'PENDING'"),
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    lease_owner: Mapped[str | None] = mapped_column(String(128))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_failure: Mapped[dict[str, object] | None] = mapped_column(JSON)
+
+    __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_background_jobs_id_organization"),
+        UniqueConstraint("organization_id", "job_type", "idempotency_key",
+                         name="uq_background_jobs_org_type_idempotency"),
+        CheckConstraint("payload_version >= 1", name="ck_background_jobs_payload_version"),
+        CheckConstraint("length(trim(idempotency_key)) > 0",
+                        name="ck_background_jobs_idempotency_key"),
+        CheckConstraint("attempt_count >= 0 AND max_attempts >= 1 "
+                        "AND attempt_count <= max_attempts",
+                        name="ck_background_jobs_attempts"),
+        CheckConstraint("timeout_seconds > 0", name="ck_background_jobs_timeout"),
+        CheckConstraint(
+            "status IN ('PENDING', 'RUNNING', 'RETRY', 'COMPLETED', "
+            "'DEAD_LETTER', 'CANCELLED')", name="ck_background_jobs_status"
+        ),
+        CheckConstraint(
+            "(status = 'RUNNING' AND lease_owner IS NOT NULL "
+            "AND lease_expires_at IS NOT NULL AND attempt_count >= 1) "
+            "OR (status <> 'RUNNING' AND lease_owner IS NULL "
+            "AND lease_expires_at IS NULL)", name="ck_background_jobs_lease_state"
+        ),
+        CheckConstraint("status <> 'PENDING' OR attempt_count = 0",
+                        name="ck_background_jobs_pending_attempts"),
+        CheckConstraint(
+            "status NOT IN ('RETRY', 'COMPLETED', 'DEAD_LETTER') "
+            "OR attempt_count >= 1", name="ck_background_jobs_terminal_attempts"
+        ),
+        Index("ix_background_jobs_due", "organization_id", "status", "run_after", "id"),
+    )
+
+
+class BackgroundJobRun(Base):
+    """Append-only record written when an execution attempt reaches an outcome."""
+
+    __tablename__ = "background_job_runs"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    job_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    lease_owner: Mapped[str] = mapped_column(String(128), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    outcome: Mapped[BackgroundJobRunOutcome] = mapped_column(
+        Enum(BackgroundJobRunOutcome, name="background_job_run_outcome",
+             native_enum=False, length=30, create_constraint=False), nullable=False
+    )
+    failure: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["job_id", "organization_id"],
+            ["background_jobs.id", "background_jobs.organization_id"],
+            ondelete="RESTRICT", name="fk_background_job_runs_job_organization",
+        ),
+        UniqueConstraint("job_id", "attempt_number",
+                         name="uq_background_job_runs_job_attempt"),
+        CheckConstraint("attempt_number >= 1", name="ck_background_job_runs_attempt"),
+        CheckConstraint("finished_at >= started_at", name="ck_background_job_runs_time"),
+        CheckConstraint("length(trim(lease_owner)) > 0", name="ck_background_job_runs_owner"),
+        CheckConstraint(
+            "outcome IN ('COMPLETED', 'RETRY', 'DEAD_LETTER', "
+            "'LEASE_EXPIRED', 'CANCELLED')", name="ck_background_job_runs_outcome"
+        ),
+        Index("ix_background_job_runs_history", "organization_id", "job_id",
+              desc("attempt_number")),
     )

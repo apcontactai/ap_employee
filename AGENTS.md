@@ -1,90 +1,53 @@
-# Project Agent Instructions
+# Agent Instructions
 
-## Project
+## Purpose and sources of truth
 
-We are building an AI Accounts Payable Employee. It is the first product in a broader effort to build AI employees that perform defined business functions reliably, with appropriate permissions, controls, auditability, and human oversight.
+This repository builds an AI Accounts Payable Employee that performs defined AP work with explicit permissions, controls, auditability, and human oversight. Consult the authoritative documents for product scope; never present planned behavior as implemented.
 
-The AP employee is intended to perform real accounts-payable work rather than only invoice OCR or chatbot interactions.
+Use this order when sources conflict:
 
-## Product direction
+1. `docs/FINAL_V1_PRODUCT_SPEC.md` - product behavior (what).
+2. `docs/ARCHITECTURE.md` - architecture (how).
+3. `docs/SECURITY_AND_AUTHORITY.md` - authority, permissions, and controls.
+4. Source code and migrations - implementation truth.
+5. `docs/CURRENT_STATE.md` - current implementation and status.
+6. `docs/IMPLEMENTATION_ROADMAP.md` - implementation order.
 
-The product may eventually cover:
+Inspect the repository before assuming details. Never guess function names, imports, schema fields, migration state, or existing behavior. Surface conflicts and apply the hierarchy rather than silently choosing. Keep documentation consistent with the implementation.
 
-- invoice intake
-- invoice data extraction
-- supplier validation
-- duplicate detection
-- purchase-order and receipt matching
-- business policy and rule checks
-- discrepancy detection
-- exception handling
-- approval routing
-- AP record creation and updates
-- controlled supplier communication
-- audit trails
-- additional AP operations as the product develops
+## Engineering and change discipline
 
-These are product goals, not existing functionality. Never represent planned functionality as implemented functionality.
+- Inspect relevant code and dependencies before substantial changes; preserve existing behavior and data unless the task requires a change.
+- Make the smallest coherent change. Avoid unrelated cleanup, broad refactors, and scope expansion without a clear requirement.
+- If ambiguity could affect architecture, data integrity, security, tenant isolation, permissions, or financial behavior, surface it and stop rather than guessing.
+- Prefer simple, maintainable design; add dependencies, services, databases, frameworks, or infrastructure only for a concrete need.
+- Keep deterministic financial and business controls deterministic and testable; do not delegate them blindly to an LLM.
+- Keep permissions, external effects, and financial authority explicit and testable.
+- Preserve established transaction ownership; justify any new commit or rollback boundary in the design.
+- Do not delete files, remove working functionality, or recreate configuration merely to simplify implementation.
+- Never discard unrelated working-tree changes silently. Inspect and report unexpected pre-existing changes before overwriting them.
 
-## Engineering principles
+## Database and migration safety
 
-- Understand the existing implementation before making substantial changes.
-- Prefer simple, maintainable architecture over unnecessary abstraction or infrastructure.
-- Use deterministic validation and business rules where appropriate; do not delegate deterministic financial logic entirely to an LLM.
-- Keep business logic, data handling, permissions, and external integrations explicit and testable.
-- Build incrementally. Do not implement large amounts of unrelated functionality without a clear requirement.
-- Keep documentation consistent with the actual implementation.
-- Do not introduce dependencies, services, databases, frameworks, or infrastructure without a concrete reason.
+- PostgreSQL integration tests that create, migrate, write, downgrade, truncate, or clean data may operate **only** on the disposable `ap_employee_test` database.
+- Before any mutating PostgreSQL integration test, require explicit test migration and runtime URLs. Parse both database names and verify each is exactly `ap_employee_test`; if either URL is missing or names another database, **stop**. Never substitute `ap_employee`, `postgres`, `template0`, `template1`, or any other database.
+- Never print database passwords or full credential URLs.
+- Before applying a migration to a non-disposable or primary development database, verify that its migration URL is configured, then verify the actual connected database identity, role and authority, and current revision. Perform migration-specific data preflight for a safe upgrade. Never infer the target from configuration names alone.
+- Preserve records and historical evidence. Account for valid historical rows when adding stricter constraints. Prefer safe, reversible migrations where practical.
+- Never reset or wipe databases, replace existing data with test data, or use destructive migration shortcuts. Seek explicit approval before an unrequested destructive operation.
 
-## Preservation and change safety
+## Tenancy, security, and financial authority
 
-Existing code, files, configuration, database schemas, database records, and working functionality must be preserved unless a change is explicitly required by the task.
+- Never bypass RLS, tenant isolation, RBAC, role separation, or authority gates to simplify implementation or tests. Do not use superuser or `BYPASSRLS` shortcuts for runtime behavior.
+- Fail closed when tenant or authority context is missing. Consequential actions require explicit controls and appropriate authority.
+- Do not invent financial records, values, approvals, supplier facts, accounting outcomes, or evidence. Preserve audit trails, provenance, and history.
+- Never store secrets, credentials, tokens, or private financial data in source, documentation, logs, tests, or Git. Do not expose them in errors or debug output; use appropriate secret management.
 
-Before modifying an existing component:
+## Validation and task closure
 
-1. Inspect the relevant implementation and its dependencies.
-2. Determine what existing behavior must remain unchanged.
-3. Make the smallest appropriate change.
-4. Verify that existing functionality has not been unnecessarily affected.
-
-Never:
-
-- delete or overwrite files simply to simplify development
-- reset or wipe a database
-- drop tables or columns without explicit approval
-- replace existing data with test data
-- remove working functionality without a stated requirement
-- recreate configuration files when an existing configuration can be extended safely
-- make destructive migrations as a shortcut
-
-If a database schema or existing data must change, use a safe, reversible migration where practical, preserve existing records, and clearly state what will change before applying a destructive operation.
-
-If a potentially destructive operation is genuinely necessary and has not been explicitly authorized, stop and request approval.
-
-## Financial safety
-
-Financially consequential actions require appropriate controls. Early versions must keep human approval where necessary.
-
-Never invent financial records, supplier information, invoice values, approval decisions, or accounting results.
-
-All important financial operations should be traceable through appropriate records or audit information.
-
-## Security
-
-Never place API keys, passwords, access tokens, credentials, private financial information, or other secrets in source code, documentation, logs, or Git commits.
-
-Use environment variables or appropriate secret-management mechanisms.
-
-Do not expose sensitive information in error messages or debugging output.
-
-## AI agent behavior
-
-- Do not assume that a requested feature already exists.
-- Do not guess unclear requirements when the decision could affect architecture, data, security, or financial behavior.
-- Do not make broad refactors when a focused change is sufficient.
-- Review changes before considering a task complete.
-- Run appropriate tests or validation when available.
-- Explain significant architectural or data-model changes briefly.
-- Keep changes limited to the task being performed.
-
-The repository is currently at the beginning of development. Build the system through small, reviewable, working increments.
+- Run focused tests for changed behavior and relevant regressions for affected foundations. Do not weaken tests merely to make a change pass.
+- Validate PostgreSQL-specific behavior with real PostgreSQL where practical, including RLS, grants and role separation, migrations, row locking, `SKIP LOCKED`, concurrency, leases and fencing, and constraint or policy semantics.
+- Validate migrations structurally and behaviorally where relevant. Do not claim PostgreSQL behavior is fully validated if tests were skipped because explicit test URLs were unavailable.
+- Preserve exact-equality security and schema assertions when they intentionally detect unexpected authority or schema drift.
+- Review changes and run `git diff --check` before considering a coding task complete. Report skipped tests and validation gaps accurately.
+- Keep changes within the task. Do not commit or push unless explicitly requested or the task clearly includes that step.

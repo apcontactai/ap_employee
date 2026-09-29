@@ -1230,13 +1230,15 @@ MUST BUILD.
 
 81. Durable Background Jobs
 
-Status: PARTIAL — M3 Slices 1–2 COMPLETE; worker execution and recovery remain
+Status: PARTIAL — M3 Slices 1–3 COMPLETE; worker execution and recovery remain
 
 The source defines tenant-owned BackgroundJob and append-oriented
 BackgroundJobRun records, registered transactional enqueue, and atomic
 per-tenant PostgreSQL claiming with an open attempt, bounded lease and fencing
-identity. Current important AP work is still dependent on synchronous
-service/API execution. No worker execution, retry, recovery or scheduler exists.
+identity. Slice 3 adds fenced completion and technical-failure finalization
+of a claimed attempt. Current important AP work is still dependent on
+synchronous service/API execution. No worker execution, retry, recovery or
+scheduler exists.
 
 Final V1 requires PostgreSQL-backed durable jobs with:
 
@@ -2554,3 +2556,66 @@ completion/failure transitions, retry/backoff, stale-lease recovery, lease
 renewal/heartbeat, dead-letter processing, scheduler, reminders, integration
 polling, transactional outbox, Employee runtime conversion or frontend work.
 Slice 2 is complete; M3 is not complete.
+
+140. M3 Slice 3 — Fenced Job Attempt Finalization
+
+Status: COMPLETE — M3 SLICE 3 ACCEPTANCE PASSED
+
+Source migration head is `0021_background_job_finalization`, following
+`0020_background_job_claim_attempts`. The primary development database is
+`ap_employee`, currently at `0021_background_job_finalization`. Migration
+`0020_background_job_claim_attempts` → `0021_background_job_finalization`
+was applied successfully and primary migration verification passed. Live
+test validation used only the explicit disposable `ap_employee_test` database.
+
+`complete_claimed_job` and `fail_claimed_job` require a validated tenant
+Session and the persisted Slice 2 claim identity. They lock the BackgroundJob
+then BackgroundJobRun with PostgreSQL `FOR UPDATE`, obtain one fresh
+`clock_timestamp()` after both locks, and reject missing, stale, mismatched,
+closed or expired claims. The persisted lease expiry is authoritative and
+equality is expired. Both services flush the job and run changes together;
+the caller alone commits or rolls back. A second or conflicting finalization
+is rejected.
+
+Successful finalization closes the run as COMPLETED, changes the job to
+COMPLETED and clears its lease. Technical failure closes the run and moves the
+job to nonclaimable FAILED_TECHNICAL with only a controlled structured
+technical code. This is a holding state for later retry/dead-letter policy,
+not an AP business outcome. Attempt count and run-after are unchanged.
+
+Migration 0021 adds the technical state and outcome with structural failure
+checks. It converts the two failure fields to PostgreSQL JSONB so duplicate
+input keys cannot remain hidden in stored failure data; FAILED_TECHNICAL
+requires exactly one of the two controlled two-key objects. Existing valid
+0020 closed rows are preserved; new or updated COMPLETED runs cannot carry
+failure. On primary, the job and run tables remain owned by
+`ap_employee_migration`; RLS and FORCE RLS remain enabled. Tenant-isolation
+policies and restrictive runtime INSERT/UPDATE history policies exist for
+`background_job_runs`. Runtime role `ap_employee_user` retains SELECT and
+INSERT on both tables, with no table-wide UPDATE or DELETE. Its
+`background_jobs` column UPDATE is limited to `status`, `attempt_count`,
+`lease_owner`, `lease_expires_at`, `updated_at` and `last_failure`; its
+`background_job_runs` UPDATE is limited to `finished_at`, `outcome` and
+`failure`. The composite tenant relationship remains in force.
+
+Validation: Slice 3 PostgreSQL suite — 12 passed, 0 skipped, 0 failed; Slice 2
+PostgreSQL regression — 9 passed, 0 skipped, 0 failed; Slice 1 PostgreSQL
+regression — 6 passed, 0 skipped, 0 failed; affected regressions — 57 passed,
+0 skipped, 0 failed; full backend — 534 passed, 0 skipped, 0 failed.
+Independent review result: `M3 SLICE 3 ACCEPTANCE: PASS`. Primary migration
+verification: PASS.
+
+Slice 3 provides `complete_claimed_job` and `fail_claimed_job`, actual
+persisted fencing enforcement, deterministic job → run locking, PostgreSQL
+`clock_timestamp()` authority and persisted lease validation. It rejects
+stale, expired or mismatched claims, finalizes the job and run atomically,
+stores controlled technical failure payloads as JSONB, prevents hidden
+duplicate-key content, closes each run once, and preserves caller-owned
+transaction semantics.
+
+Slice 3 does not implement worker daemon/loop, AP business execution,
+AP/business exception handling, RETRY assignment, retry scheduling/backoff,
+stale-lease recovery, lease renewal/heartbeat, max-attempt disposition,
+dead-letter processing, cancellation behavior, scheduler/reminders,
+integration polling, transactional outbox, Employee runtime conversion or
+frontend work. M3 is not complete.

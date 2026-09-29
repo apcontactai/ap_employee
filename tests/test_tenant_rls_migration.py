@@ -24,7 +24,7 @@ def load_migration():
 def test_postgresql_offline_rls_and_relational_hardening_sql(monkeypatch):
     migration = load_migration()
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0020_background_job_claim_attempts"]
+    assert script.get_heads() == ["0021_background_job_finalization"]
     assert (
         script.get_revision("0013_postgresql_tenant_rls").down_revision
         == "0012_legal_entity_authority"

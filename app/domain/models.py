@@ -2319,7 +2319,9 @@ class BackgroundJob(TimestampMixin, Base):
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     lease_owner: Mapped[str | None] = mapped_column(String(128))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_failure: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    last_failure: Mapped[dict[str, object] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
 
     __table_args__ = (
         UniqueConstraint("id", "organization_id", name="uq_background_jobs_id_organization"),
@@ -2334,7 +2336,7 @@ class BackgroundJob(TimestampMixin, Base):
         CheckConstraint("timeout_seconds > 0", name="ck_background_jobs_timeout"),
         CheckConstraint(
             "status IN ('PENDING', 'RUNNING', 'RETRY', 'COMPLETED', "
-            "'DEAD_LETTER', 'CANCELLED')", name="ck_background_jobs_status"
+            "'DEAD_LETTER', 'CANCELLED', 'FAILED_TECHNICAL')", name="ck_background_jobs_status"
         ),
         CheckConstraint(
             "(status = 'RUNNING' AND lease_owner IS NOT NULL "
@@ -2345,9 +2347,15 @@ class BackgroundJob(TimestampMixin, Base):
         CheckConstraint("status <> 'PENDING' OR attempt_count = 0",
                         name="ck_background_jobs_pending_attempts"),
         CheckConstraint(
-            "status NOT IN ('RETRY', 'COMPLETED', 'DEAD_LETTER') "
+            "status NOT IN ('RETRY', 'COMPLETED', 'DEAD_LETTER', 'FAILED_TECHNICAL') "
             "OR attempt_count >= 1", name="ck_background_jobs_terminal_attempts"
         ),
+        CheckConstraint(
+            "status <> 'FAILED_TECHNICAL' OR COALESCE((last_failure IN ("
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"EXECUTION_ERROR\"}'::jsonb, "
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb)), false)",
+            name="ck_background_jobs_technical_failure",
+        ).ddl_if(dialect="postgresql"),
         Index("ix_background_jobs_due", "organization_id", "status", "run_after", "id"),
     )
 
@@ -2370,7 +2378,9 @@ class BackgroundJobRun(Base):
         Enum(BackgroundJobRunOutcome, name="background_job_run_outcome",
              native_enum=False, length=30, create_constraint=False)
     )
-    failure: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    failure: Mapped[dict[str, object] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -2390,10 +2400,20 @@ class BackgroundJobRun(Base):
             "OR (finished_at IS NOT NULL AND outcome IS NOT NULL)",
             name="ck_background_job_runs_open_or_closed",
         ),
+        CheckConstraint(
+            "outcome <> 'COMPLETED' OR failure IS NULL",
+            name="ck_background_job_runs_completed_no_failure",
+        ),
+        CheckConstraint(
+            "outcome <> 'FAILED_TECHNICAL' OR COALESCE((failure IN ("
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"EXECUTION_ERROR\"}'::jsonb, "
+            "'{\"kind\":\"TECHNICAL\",\"code\":\"TIMEOUT\"}'::jsonb)), false)",
+            name="ck_background_job_runs_technical_failure",
+        ).ddl_if(dialect="postgresql"),
         CheckConstraint("length(trim(lease_owner)) > 0", name="ck_background_job_runs_owner"),
         CheckConstraint(
             "outcome IN ('COMPLETED', 'RETRY', 'DEAD_LETTER', "
-            "'LEASE_EXPIRED', 'CANCELLED')", name="ck_background_job_runs_outcome"
+            "'LEASE_EXPIRED', 'CANCELLED', 'FAILED_TECHNICAL')", name="ck_background_job_runs_outcome"
         ),
         Index("ix_background_job_runs_history", "organization_id", "job_id",
               desc("attempt_number")),

@@ -4,7 +4,7 @@ from collections.abc import Generator
 from uuid import UUID
 
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
@@ -17,8 +17,19 @@ SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expi
 
 _TENANT_SETTING = "app.current_organization_id"
 _VALIDATED_TENANT_SESSION_KEY = "validated_tenant_organization_id"
+_VALIDATED_WORKER_SESSION_KEY = "validated_worker_service_identity_id"
 _SET_TRANSACTION_TENANT = text(
     "SELECT set_config(:setting_name, :organization_id, true)"
+)
+_WORKER_IDENTITY = text(
+    "SELECT id, organization_id FROM service_identities "
+    "WHERE database_role_name = session_user AND status = 'ACTIVE' "
+    "AND purpose = 'AP_WORK_ITEM_STEP'"
+)
+_IS_WORKER_PRINCIPAL = text(
+    "SELECT EXISTS (SELECT 1 FROM pg_roles g JOIN pg_auth_members m "
+    "ON m.roleid=g.oid JOIN pg_roles u ON u.oid=m.member "
+    "WHERE g.rolname='ap_employee_worker' AND u.rolname=session_user)"
 )
 
 
@@ -38,6 +49,17 @@ def _apply_transaction_tenant(connection: Connection, organization_id: UUID) -> 
     )
 
 
+def _verified_worker_assignment(connection: Connection) -> tuple[UUID, UUID]:
+    if connection.dialect.name != "postgresql":
+        raise TenantContextBindingError("Worker tenant binding requires PostgreSQL.")
+    if not connection.scalar(_IS_WORKER_PRINCIPAL):
+        raise TenantContextBindingError("Worker database role is required.")
+    row = connection.execute(_WORKER_IDENTITY).one_or_none()
+    if row is None:
+        raise TenantContextBindingError("Configured worker assignment is unavailable.")
+    return row.id, row.organization_id
+
+
 @event.listens_for(Session, "after_begin")
 def _restore_validated_tenant_for_new_transaction(
     session: Session, _transaction: object, connection: Connection,
@@ -51,6 +73,12 @@ def _restore_validated_tenant_for_new_transaction(
 
     organization_id = session.info.get(_VALIDATED_TENANT_SESSION_KEY)
     if organization_id is not None:
+        worker_identity_id = session.info.get(_VALIDATED_WORKER_SESSION_KEY)
+        if worker_identity_id is not None:
+            if _verified_worker_assignment(connection) != (
+                worker_identity_id, organization_id
+            ):
+                raise TenantContextBindingError("Worker assignment changed.")
         _apply_transaction_tenant(connection, organization_id)
 
 
@@ -67,6 +95,13 @@ def establish_validated_tenant_context(
     if not isinstance(organization_id, UUID):
         raise TenantContextBindingError("A validated organization UUID is required.")
 
+    connection = session.connection()
+    if (connection.dialect.name == "postgresql" and
+            connection.scalar(_IS_WORKER_PRINCIPAL)):
+        raise TenantContextBindingError(
+            "Worker authority requires configured service-identity bootstrap."
+        )
+
     existing = session.info.get(_VALIDATED_TENANT_SESSION_KEY)
     if existing is not None and existing != organization_id:
         raise TenantContextBindingError(
@@ -75,7 +110,7 @@ def establish_validated_tenant_context(
 
     session.info[_VALIDATED_TENANT_SESSION_KEY] = organization_id
     if session.in_transaction():
-        _apply_transaction_tenant(session.connection(), organization_id)
+        _apply_transaction_tenant(connection, organization_id)
 
 
 def validated_tenant_context(session: Session) -> UUID | None:
@@ -83,6 +118,42 @@ def validated_tenant_context(session: Session) -> UUID | None:
 
     value = session.info.get(_VALIDATED_TENANT_SESSION_KEY)
     return value if isinstance(value, UUID) else None
+
+
+def bind_configured_worker_context(session: Session) -> UUID:
+    """Validate a deployment-assigned service identity before tenant RLS binding.
+
+    The supplied Session must use the dedicated worker database credential. A
+    worker Session cannot inherit or replace human tenant authority.
+    """
+
+    worker_url, expected_identity, expected_organization = (
+        get_settings().require_worker_configuration()
+    )
+    existing_tenant = session.info.get(_VALIDATED_TENANT_SESSION_KEY)
+    existing_worker = session.info.get(_VALIDATED_WORKER_SESSION_KEY)
+    if existing_tenant is not None and existing_worker is None:
+        raise TenantContextBindingError("A human tenant Session cannot become a worker Session.")
+
+    connection = session.connection()
+    configured_url = make_url(worker_url)
+    actual_url = connection.engine.url
+    if (connection.scalar(text("SELECT current_database()")) != configured_url.database
+        or connection.scalar(text("SELECT session_user")) != configured_url.username
+        or (actual_url.host, actual_url.port, actual_url.username)
+        != (configured_url.host, configured_url.port, configured_url.username)):
+        raise TenantContextBindingError("Worker Session database does not match configuration.")
+    identity_id, organization_id = _verified_worker_assignment(connection)
+    if (identity_id, organization_id) != (expected_identity, expected_organization):
+        raise TenantContextBindingError("Worker deployment assignment does not match database.")
+    if existing_tenant is not None and (
+        existing_tenant != organization_id or existing_worker != identity_id
+    ):
+        raise TenantContextBindingError("A worker Session cannot switch tenant or identity.")
+    _apply_transaction_tenant(connection, organization_id)
+    session.info[_VALIDATED_WORKER_SESSION_KEY] = identity_id
+    session.info[_VALIDATED_TENANT_SESSION_KEY] = organization_id
+    return organization_id
 
 
 def get_db() -> Generator[Session, None, None]:

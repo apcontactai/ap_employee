@@ -133,7 +133,7 @@ def validate_invoice(
         )
 
     vendor = db.scalar(
-        select(Vendor).where(
+        select(Vendor.id).where(
             Vendor.id == current_version.vendor_id,
             Vendor.organization_id == invoice.organization_id,
         )

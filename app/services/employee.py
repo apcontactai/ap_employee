@@ -755,7 +755,9 @@ def create_exception(
     )
 
     db.commit()
-    db.refresh(exception)
+    # Decisioning consumes only these persisted fields. A full-row refresh
+    # would require worker SELECT on private exception-management columns.
+    db.refresh(exception, attribute_names=["id", "exception_type"])
 
     return exception
 
@@ -767,151 +769,6 @@ def run_employee_step(
     actor_user_id: UUID | None,
     work_item_id: UUID,
 ) -> dict[str, object]:
-    """Run exactly one controlled AP Employee work cycle.
-
-    The cycle is:
-
-        planner
-        -> task
-        -> action
-        -> execution
-        -> result interpretation
-
-    This function intentionally executes only one planned action.
-    It does not create an unrestricted autonomous loop.
-    """
-
-    from app.services.employee_actions import execute_registered_action
-    from app.services.employee_decisioning import interpret_action_result
-    from app.services.employee_planner import plan_next_action
-
-    work_item = get_work_item(
-        db,
-        organization_id=organization_id,
-        work_item_id=work_item_id,
-    )
-
-    if work_item.invoice_id is not None:
-        get_invoice_with_current_version(
-            db,
-            organization_id=organization_id,
-            invoice_id=work_item.invoice_id,
-        )
-
-    employee = get_employee(
-        db,
-        organization_id=organization_id,
-        employee_id=work_item.employee_id,
-    )
-
-    if employee.status != EmployeeStatus.ACTIVE:
-        raise ValueError(
-            "The AP Employee assigned to this work item is not active."
-        )
-
-    if work_item.status == WorkItemStatus.NEW:
-        start_work_item(
-            db,
-            organization_id=organization_id,
-            actor_user_id=actor_user_id,
-            work_item_id=work_item.id,
-        )
-
-    plan = plan_next_action(
-        db,
-        organization_id=organization_id,
-        work_item_id=work_item.id,
-    )
-
-    if plan is None:
-        return {
-            "work_item_id": str(work_item.id),
-            "employee_id": str(employee.id),
-            "decision": "NO_ACTION",
-            "action_created": False,
-            "reason": (
-                "The planner found no executable action for "
-                "the current work-item state."
-            ),
-        }
-
-    task = create_task(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        work_item_id=work_item.id,
-        task_type=plan.task_type,
-        description=plan.reason,
-        priority=plan.priority,
-        input_data={
-            "planned_action_type": plan.action_type,
-            "planner_reason": plan.reason,
-            "planner_priority": plan.priority,
-        },
-    )
-
-    start_task(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        task_id=task.id,
-    )
-
-    action = record_employee_action(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        employee_id=employee.id,
-        work_item_id=work_item.id,
-        task_id=task.id,
-        action_type=plan.action_type,
-        input_data={
-            "planned_by": "employee_planner",
-            "planner_reason": plan.reason,
-            "planner_priority": plan.priority,
-        },
-    )
-
-    executed_action = execute_registered_action(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        action_id=action.id,
-    )
-
-    if executed_action.status != ActionStatus.COMPLETED:
-        return {
-            "work_item_id": str(work_item.id),
-            "employee_id": str(employee.id),
-            "task_id": str(task.id),
-            "action_id": str(executed_action.id),
-            "decision": "ACTION_FAILED",
-            "action_created": True,
-            "action_status": executed_action.status.value,
-            "error": executed_action.error_message,
-        }
-
-    decision = interpret_action_result(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        action_id=executed_action.id,
-    )
-
-    complete_task(
-        db,
-        organization_id=organization_id,
-        actor_user_id=actor_user_id,
-        task_id=task.id,
-        result_data=decision,
-    )
-
-    return {
-        "work_item_id": str(work_item.id),
-        "employee_id": str(employee.id),
-        "task_id": str(task.id),
-        "action_id": str(executed_action.id),
-        "action_type": executed_action.action_type,
-        "action_status": executed_action.status.value,
-        "decision": decision,
-    }
+    """Closed prototype: human enqueue and authenticated worker execution are separate."""
+    from app.services.employee_actions import ControlledExecutionRequired
+    raise ControlledExecutionRequired("Use human-authorized enqueue and claimed-job execution.")

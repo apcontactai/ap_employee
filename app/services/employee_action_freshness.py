@@ -53,6 +53,16 @@ def current_invoice_action_proof(
     The interpreter locks the Invoice through its decision and any exception
     write. Planning makes a read-time observation and rechecks on its next run.
     """
+    if action.action_version is not None or action.plan_revision_id is not None:
+        from app.services.controlled_execution_proof import validated_execution_history, ExecutionProofState
+        history = validated_execution_history(db,organization_id=action.organization_id,work_item_id=action.work_item_id)
+        for execution,state in history:
+            if execution.action_id == action.id:
+                return (execution.gate_decision == "ALLOWED" and state == ExecutionProofState.CURRENT
+                    and (execution.action_type != "CHECK_DUPLICATE" or execution.business_outcome == "DUPLICATE_CLEAR"))
+        # Discovery has already rejected missing required certificates. Only
+        # explicitly uncertified legacy or not-yet-handled work reaches here.
+        return False
     if action.status != ActionStatus.COMPLETED or action.action_type not in {
         "CHECK_DUPLICATE", "VALIDATE_INVOICE",
     }:

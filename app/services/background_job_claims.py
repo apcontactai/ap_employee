@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, null, select
+from sqlalchemy import func, null, select, text
 from sqlalchemy.orm import Session
 
 from app.db.session import validated_tenant_context
@@ -41,6 +41,18 @@ def claim_next_job(
     The returned identity is usable only after the caller commits. The caller
     must not execute work in this transaction.
     """
+    if db.get_bind().dialect.name == "postgresql" and db.scalar(text("SELECT pg_has_role(session_user,'ap_employee_worker','MEMBER')")):
+        # IDs/owner from callers are assertions only. The database derives the
+        # principal, tenant, attempt and lease owner independently.
+        actual = db.scalar(text("SELECT organization_id FROM public.service_identities WHERE database_role_name=session_user AND status='ACTIVE' AND purpose='AP_WORK_ITEM_STEP'"))
+        if actual != organization_id:
+            raise ValueError("Authenticated worker claim assertion failed.")
+        raw = db.scalar(text("SELECT ap_execution.claim_next_step(:seconds)"),
+                        {"seconds": lease_seconds if lease_seconds is not None else 330})
+        if raw is None:
+            return None
+        return ClaimedJob(UUID(raw["organization_id"]),UUID(raw["job_id"]),UUID(raw["run_id"]),
+                          raw["attempt_number"],raw["lease_owner"],datetime.fromisoformat(raw["lease_expires_at"]))
     if not isinstance(organization_id, UUID) or validated_tenant_context(db) != organization_id:
         raise ValueError("Validated tenant context is required for job claiming.")
     if db.get_bind().dialect.name != "postgresql":

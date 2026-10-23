@@ -14,6 +14,7 @@ class PermissionCode(str, Enum):
     DOCUMENT_UPLOAD = "document.upload"
     # RBAC prerequisite only; not M9 policy/limits/SoD/version-bound authority.
     APPROVAL_DECIDE = "approval.decide"
+    EMPLOYEE_CAPABILITIES_MANAGE = "employee.capabilities.manage"
 
 
 DEVELOPMENT_OPERATIONAL_PERMISSIONS = frozenset({

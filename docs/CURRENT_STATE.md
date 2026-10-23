@@ -1,7 +1,7 @@
 AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
-Snapshot date: September 2026
+Snapshot date: 2026-10-23
 Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
@@ -2701,3 +2701,446 @@ scheduler, reminders, integration polling, transactional outbox,
 WorkItem/Task/Action runtime redesign, registered action gate, Employee
 runtime conversion, frontend work or launch observability is implemented.
 M3 is not complete.
+
+M3 Slice 5 Pass 2, internal Chunk 1 (October 2026, accepted)
+
+Source head at Chunk 1 acceptance was `0024_controlled_employee_execution_authority`, following
+the accepted `0023_controlled_employee_runtime` foundation. This authority-only
+migration adds the approved worker column reads, evidence/audit INSERT,
+column-limited execution UPDATE and lock-only Invoice/Employee UPDATE privilege.
+Authenticated ServiceIdentity ceilings and restrictive evidence/actor policies
+confine this authority. Memberships, LegalEntities and audit events now have
+FORCE RLS; existing API discovery and separate human denial auditing remain
+available. Downgrade restores the 0023 authority without deleting history.
+No new business fields or execution-link uniqueness constraints are introduced.
+This work was applied only to disposable `ap_employee_test`; it does not update
+the primary database deployment described above.
+
+The immutable registered definitions are exactly CHECK_DUPLICATE v1 and
+VALIDATE_INVOICE v1. Human-only provisioning appends AP_DETERMINISTIC_CHECKS v1
+assignment/revocation revisions under `employee.capabilities.manage`, with
+Employee locking, initiating membership evidence and atomic HUMAN audit.
+There is no automatic assignment/backfill.
+
+The new authorized bounded enqueue service requires validated human membership,
+`invoice.process`, legal-entity scope when an entity is present, current invoice
+version/row version, an active Employee and its latest explicit capability.
+Invoice then WorkItem locks serialize acceptance; an equivalent active step is
+reused before a new plan is created. Plan revision, Task, versioned Action,
+bounded WorkItem-reference job and HUMAN authorization/acceptance audits are
+flushed in one caller-owned transaction. The job idempotency key derives from
+the persisted plan revision UUID. The two new API commands are capability
+revision and Employee-step enqueue; neither dispatches a handler. Controlled
+planning recognizes only registered versioned current proof, preserves
+duplicate-before-validation ordering and stops for open blocking exceptions.
+
+Chunk 1 implements durable intent only. Controlled execution is described in
+the Chunk 2 section below. Technical retry/dead-letter orchestration and business
+projection remain Chunk 3 work. Worker daemon, scheduler and outbox remain
+unimplemented. M3 is incomplete.
+
+Chunk 1 validation: focused suite 47 passed; Pass 1 security 13 passed with the
+two owner-contamination cases deselected because TEST_ADMIN_DATABASE_URL is
+intentionally absent; affected M3 job regressions 44 passed; affected M1/M2 and
+Employee regressions 246 passed. Full backend validation was not run in this
+chunk. Accepted 0023 remains unchanged; no commit or push was performed.
+
+Chunk 1 focused remediation (October 2026, independent Extra High re-review passed):
+ordinary enqueue now rejects unsuccessful terminal controlled relationships
+without creating a new plan UUID, job idempotency key or retry budget. Only a
+coherent relationship with COMPLETED Action, Task and Job can return to the
+existing planner; current clean duplicate proof still permits VALIDATE_INVOICE.
+Both active reuse and terminal progression inspect every Task/Action linked to
+the latest accepted plan, irrespective of status, and require exactly one of
+each with coherent work/Employee/job references. Rejection tests check unchanged
+plan/task/action/job/audit counts before and after rollback. Forged-GUC INSERT
+tests now forge after SAVEPOINT creation and assert the actual setting directly
+before the denied write. Historical RBAC catalog expectations use an independent
+literal. No schema, grant, policy or recovery endpoint changed; 0023 and 0024
+remain unchanged by this remediation.
+
+Remediation validation: targeted correctness/security selection 29 passed;
+complete Chunk 1 suite and historical RBAC tests 70 passed (68 plus 2);
+affected M1/M2/M3 regressions 290 passed; Pass 1 non-admin security 13 passed,
+with the same two owner-contamination cases deselected for the intentionally
+absent TEST_ADMIN_DATABASE_URL. Full backend validation remains deferred.
+
+M3 Slice 5 Pass 2, internal Chunk 2 security remediation (2026-10-02)
+
+S3 follow-up (2026-10-19): Astra closed S1/S2 but blocked acceptance on X1
+(NULL protected outcome) and X2 (missing/filtered required certificates). Those
+two defects were remediated and the independent Astra re-review returned PASS.
+Chunk 2 is accepted; its accepted migration and authority boundary are preserved.
+
+The accepted Chunk 2 baseline is `0025_controlled_employee_database_execution`;
+unpublished 0025 was replaced during that remediation. Chunk 3 adds 0026 below.
+Accepted 0023, 0024 and 0025 remain unchanged.
+The database is the authoritative execution boundary. Python Session.info,
+context objects and mutable Action/Task projections do not authorize execution.
+
+The migration-owned `ap_execution` schema contains fixed-search-path, static,
+typed functions owned by the restricted NOLOGIN/NOINHERIT
+`ap_employee_execution_owner`. The owner has the narrow execution columns and
+evidence INSERT grants, authenticated session_user tenant RLS, no table/schema
+ownership, no BYPASSRLS, and no persistent CREATE. Migration membership is
+SET-only. PUBLIC/API cannot execute the functions; workers receive exactly five
+public signatures. Internal helpers are inaccessible. Direct worker UPDATE and
+INSERT authority from 0023/0024 is revoked, including Job/Run claims, leases,
+completion, failure/recovery fields, gate fields, outputs, validation, exceptions
+and audit. Existing tenant-scoped worker reads remain available.
+
+`claim_next_step` derives the ACTIVE AP_WORK_ITEM_STEP ServiceIdentity from
+session_user, claims with deterministic ordering/SKIP LOCKED, and writes immutable
+Run claim identity and full xid8 transaction provenance. Claim is committed
+separately. `execute_claimed_step` requires READ COMMITTED, a different committed
+claim transaction, the exact claiming principal (same-tenant A2 cannot
+substitute), a live PostgreSQL-time fence and exactly one open Run. It locks Job,
+Run, Invoice, WorkItem, Employee, Task and Action, then independently gates,
+calculates, projects, audits and completes in one caller-owned transaction.
+
+Protected append-only `controlled_step_executions` binds each handled Action and
+Run to its tenant, plan, WorkItem, invoice/version, accepted row version,
+authenticated ServiceIdentity, full execution xid8, gate and canonical result.
+There is at most one record per Run and per Action. Worker/API have only
+tenant-scoped SELECT. New validation plans reference the exact trusted clean
+duplicate execution through `prerequisite_execution_run_id`; historical rows
+remain nullable and uncertified. Controlled planning never promotes mutable
+Action JSON into trusted prerequisite evidence.
+
+The central database gate checks complete relationship cardinality, registered
+action/version/task, current Employee/capability, recorded HUMAN initiation
+provenance, legal entity, invoice version/row version and blocking exceptions.
+The outcome CHECK explicitly rejects UNKNOWN and requires a non-NULL legal
+business outcome for ALLOWED; valid DENIED/STALE results retain NULL outcomes.
+SQL prerequisite comparisons use NULL-safe IS DISTINCT FROM predicates. Python
+discovery uses immutable Run claim provenance and prerequisite links before
+gate/outcome selection. Completed database-mediated work requires a certificate;
+legacy/null-provenance work remains uncertified. Structure, cardinality and legal
+canonical results are validated before freshness selection. X1/X2 regressions
+verify integrity failure and rollback even with simultaneous input staleness;
+intact outdated proof retains OBSOLETE/STALE behavior.
+
+Exactly CHECK_DUPLICATE v1 and VALIDATE_INVOICE v1 have database implementations
+matching the V1 Python calculation semantics. Clean duplicate checking completes
+Action/Task/Job and leaves WorkItem WORKING. Duplicate evidence creates/reuses a
+DUPLICATE exception and leaves WAITING_FOR_HUMAN. Missing/blank invoice number
+produces a warning and WAITING_FOR_HUMAN, without clean proof or a fake exception.
+Validation evidence is inserted while Action is RUNNING/ALLOWED; completed
+canonical Action output precedes exception creation. Failed validation uses a
+SYSTEM exception and WAITING_FOR_HUMAN. Clean validation leaves WorkItem BLOCKED
+because the next AP stage is unsupported. Neither control completes AP lifecycle.
+Controlled waiting does not write waiting_since or the legacy waiting event.
+
+DENIED produces Action BLOCKED/DENIED, Task WAITING and WorkItem BLOCKED. STALE
+produces Action BLOCKED/STALE, Task CANCELLED and WorkItem BLOCKED. Both deliveries
+complete Job/Run as handled. Audit attribution is generated by the executor:
+AI_EMPLOYEE, authenticated ServiceIdentity, controlled Employee, user NULL.
+Business/evidence/audit/history writes precede a fresh final fence and atomic
+Run/Job completion. Calculation, evidence, audit, completion, lease or caller
+errors roll back the attempt and leave the separately committed claim/open Run.
+
+`execute_claimed_employee_step` is a thin database adapter with bounded technical
+errors and no commit. Prototype runner/dispatcher/private handlers reject
+unconditionally, including fabricated Python permits. No existing commit
+statements were removed: the protected path does not call legacy committing
+helpers, preserving unrelated human command transaction ownership. API/human
+generic job services retain their existing boundary. Restricted-worker generic
+failure/disposition/expired-recovery services use only bounded database functions;
+they do not project business state and are not wired to controlled technical
+execution errors. No worker daemon, scheduler, outbox or execution API was added.
+
+The new execution-owner bootstrap script records deployment provisioning and
+contamination checks; it was not run because local roles were already manually
+provisioned. All six test URLs, including A2, are guarded by exact disposable
+database/principal checks. Only `ap_employee_test` was migrated/tested; primary
+`ap_employee` was not touched. Downgrade refuses protected claim/history/
+prerequisite provenance or live jobs; safe empty downgrade restores exact accepted
+0024 authority, with no migration deletion or rewriting of historical evidence.
+
+Focused corrected 0025/execution/proof validation after S3 remediation:
+243 passed (24 new S3 tests, 210 existing execution tests, 9 migration tests). This
+includes actual restricted raw-SQL attacks, A2 substitution, isolation, locks,
+fencing, independent attempt rollback failures, corruption classification,
+guarded migration lifecycle and SQL/Python calculation parity. Missing-number
+validation calculation parity temporarily exposes only the read-only internal
+calculation in the disposable fixture and restores its exact ACL; production
+validation still requires trusted clean duplicate proof.
+
+Prior security-remediation regressions: 446 passed across Chunk 1, Pass 1 non-admin security,
+M1/M2/M3 job lifecycle, freshness/provenance, Employee planning/decisioning,
+invoice workflows, tenant RLS, authentication/authorization migrations,
+role separation, extraction and document evidence. Two admin-only cases were
+deselected. Exact historical security catalogs remain independent literals;
+head-level assertions include the new protected history and owner policies.
+After default-privilege preflight hardening, the affected head-level RLS,
+role-separation, schema, RBAC and candidate-promotion selection also passed
+32 tests. Full diff review, Python syntax parsing and `git diff --check` passed.
+
+S3 follow-up affected regressions (2026-10-19): 179 passed, 0 failed, 0 skipped,
+2 admin-only cases deselected. This selection covers accepted Chunk 1, Pass 1
+restricted-worker authority, job claim/finalization/recovery, Employee
+planning/decisioning, M2 freshness/provenance, tenant RLS, schema alignment and
+historical RBAC expectations. The 243-test focused PostgreSQL run had 0 failed,
+0 skipped and 0 deselected, including the existing SQL/Python parity cases.
+
+The two owner-contamination cases require intentionally absent
+TEST_ADMIN_DATABASE_URL and remain unrun. Full backend validation remains
+mandatory before Slice 5 closure. No commit or push was performed.
+The subsequent Chunk 3 implementation is described below. Slice 5 and M3 remain
+incomplete; full backend acceptance remains outstanding.
+
+
+M3 Slice 5 Pass 2, internal Chunk 3 (2026-10-20)
+
+Astra adjudicated the failure-authority architecture READY FOR IMPLEMENTATION.
+Chunk 2 remains accepted. Chunk 3 subsequently received independent acceptance:
+M3 SLICE 5 PASS 2 CHUNK 3 INDEPENDENT ACCEPTANCE: PASS. Slice 5 still awaits
+independent FINAL acceptance, and M3 is not complete. Final closure validation
+for the accumulated Slice 5 tree is recorded below.
+
+The additive source head is `0026_controlled_employee_failure_authority`.
+It adds append-only, FORCE-RLS `controlled_failure_observations`,
+`controlled_failure_dispositions` and `controlled_worker_reports`, without new
+roles or changes to accepted 0023/0024/0025. Workers/API receive scoped SELECT,
+never authoritative history DML. The existing execution owner receives only
+SELECT/INSERT on the new histories; its existing business-column grants remain
+unchanged. Function ACLs expose exactly eight reviewed worker signatures; helpers
+remain inaccessible, PUBLIC EXECUTE is revoked, and no schema CREATE persists.
+
+The executor fences and locks Job/Run before its PL/pgSQL exception boundary.
+Its protected inner operation preserves accepted success/DENIED/STALE semantics.
+Eligible caught database errors roll back all inner business/evidence/audit/job
+completion writes. Outside that failed block, the same outer transaction freshly
+fences, reacquires business anchors in canonical order, independently verifies the
+target, records DATABASE_OBSERVED evidence/audit, and closes the failed Run/Job.
+A final PostgreSQL-time fence failure rolls back the complete observation.
+Unknown errors, wrong assertions/principals, unsupported isolation, read-only
+misuse, caller timeout/cancellation and Python errors do not mint failure truth.
+
+The Python adapter returns a typed ObservedEmployeeFailure without rolling it
+back. The caller commits that observation transaction, then invokes fixed database
+disposition in a fresh transaction and owns that commit too. No helper commits.
+Only protected PREPARATION deadlock SQLSTATE 40P01 can retry: three total attempts,
+30/60 seconds, same Job/Plan/Task/Action and a new Run. Execution-stage errors and
+other classified database failures dead-letter. Worker reports remain
+WORKER_REPORTED diagnostics and cannot authorize any disposition or AP projection.
+
+Fresh expiry creates RECOVERY_OBSERVED evidence and atomically dead-letters;
+there is no automatic timeout retry. A same-tenant A2 can recover A's expired claim
+while retaining A as claimant and A2 as observer. A2 cannot execute/report A's live
+claim. A committed protected failure may be disposed by another authenticated
+same-tenant worker. Repeated dispositions reconcile immutable existing results.
+
+Verified terminal targets become Action FAILED, Task FAILED, WorkItem
+FAILED_TECHNICAL and Job DEAD_LETTER. Incoherent target/linkage/initiation evidence
+withholds AP mutation and records WITHHELD_INTEGRITY plus reconciliation audit.
+Corrupt prerequisite proof can still yield technical projection when the target
+itself is independently verified. No gate ALLOWED, validation, duplicate clearance,
+financial invalidity or APException is fabricated. Run outcomes remain factual.
+
+Durable reconciliation distinguishes handled completion, observed failure,
+existing disposition, a still-live claim, expiry and integrity contradiction.
+Lost acknowledgement cannot turn committed handled success into technical failure.
+Generic worker failure/disposition/recovery paths conservatively recognize
+controlled namespaces/linkage/history and cannot bypass protected authority.
+Historical unwitnessed controlled failures remain uncertified, with no backfill.
+Generic non-controlled durable jobs retain their existing semantics.
+
+Migration preflight asserts accepted 0025 worker/owner ACLs, restricted roles,
+memberships, function identities/security/ACLs and absence of CREATE contamination.
+Safe downgrade restores accepted function definitions and ACL/policy state.
+Downgrade refuses failure/report/disposition history or live dependent state;
+it never deletes protected evidence. Existing Chunk 2 history survives a safe
+0026 downgrade/re-upgrade. All mutating validation targets guarded ap_employee_test;
+primary ap_employee is untouched. TEST_ADMIN_DATABASE_URL was intentionally absent
+during this Chunk 3 implementation validation; final closure validation below
+includes the manually restored temporary admin prerequisite.
+
+Validation (2026-10-20): the 29-module affected selection passed 728 tests,
+0 failed, 0 skipped, with exactly 2 admin-only owner-contamination cases
+intentionally deselected. After final target-reference/provenance hardening, an
+overlapping eight-module revalidation passed 239 tests, 0 failed, 0 skipped,
+0 deselected: 177 Chunk 3 cases and 62 affected schema/RLS/domain regressions.
+These are overlapping runs, not an additive total.
+
+The affected selection includes accepted Chunk 2 execution/proof/parity (210 +
+24 tests), 0025 migration/security lifecycle (9), Chunk 1 enqueue/capability/
+cardinality/replay (68), Pass 1 restricted-worker security (13 non-admin cases),
+and generic durable claim/finalization/retry/foundation (9 + 12 + 15 + 6).
+It also covers M1/M2 migration heads, role separation, historical RBAC, tenant RLS,
+M2 freshness/provenance, invoice correction/promotion/workflow, schema alignment
+and closed prototype behavior. Head expectations remain explicit literals.
+
+Chunk 3 tests exercise actual PostgreSQL lock-manager deadlocks and victim
+selection, exact 30/60-second backoff and exhaustion, same-intent retries,
+success/DENIED/STALE after retry, outer rollback/commit, every independent failure
+and projection write boundary, final lease expiry, simultaneous execution of one
+claim, failure/recovery and competing recovery/disposition, forged-GUC attacks,
+raw DML denial, actor/provenance binding, withheld targets, quarantined planning,
+lost acknowledgement, immutable/exclusive history, exact ACLs, safe migration
+round trips, preserved Chunk 2 history and destructive-downgrade refusal.
+
+All 49 changed/untracked Python files parsed successfully. New-file whitespace
+checks and git diff --check passed. Complete Chunk 3 diff review completed.
+Accepted 0023/0024/0025 migration and SQL hashes match the pre-edit baselines.
+Final read-only checks reconfirmed all six test principals on ap_employee_test;
+the disposable database has zero public tables, no Alembic table and no execution
+schema after scoped fixture teardown. No new credentials/roles, permanent env
+changes, commits or pushes were made. The primary database was not connected to
+or mutated by this work. At that implementation checkpoint, TEST_ADMIN_DATABASE_URL
+was intentionally absent and full backend zero-skip validation was deferred to
+Slice 5 closure. That validation is now completed below. Chunk 4, Slice 6,
+worker daemon/scheduler, outbox, integrations and financial authority are outside
+this implementation. No commit or push is authorized or performed.
+
+M3 Slice 5 final closure validation (2026-10-23)
+
+Pass 1 and Pass 2 Chunks 1, 2 and 3 are independently ACCEPTED. At this validation
+checkpoint, Slice 5 implementation and closure validation were ready for FINAL
+independent acceptance. Final acceptance and deployment subsequently passed as
+recorded in the final repository closure entry below. M3 remains incomplete,
+and Slice 6 has not started.
+
+The one non-blocking Chunk 3 review recommendation is covered by a new real
+PostgreSQL first-disposition race regression, parametrized for RETRY and
+DEAD_LETTER. Separate authenticated A/A2 connections are synchronized behind a
+held Job lock before either disposition exists. Both callers resolve to one
+protected disposition and its winning transaction. Assertions verify exact
+audit/projection cardinality, one retry schedule where applicable, no losing
+transaction rewrite of Job/terminal AP rows, and unchanged state on replay.
+No application or migration implementation changed during closure validation.
+
+All seven explicit test URLs were parsed and authenticated before mutation and
+reverified after the suite: migration, runtime, A, A2, B, unmapped and temporary
+postgres admin. They all use the same disposable ap_employee_test endpoint.
+No URL or password was printed. TEST_ADMIN_DATABASE_URL remains present for
+manual removal after acceptance work; Codex did not edit the local env file.
+
+The entire backend suite used normal pytest discovery with testpaths=tests,
+including SQLite tests and every configured PostgreSQL case. Final result:
+1054 passed, 0 failed, 0 skipped, 0 deselected (118.47 seconds). No exclusions,
+xfails or temporary skips were introduced. Both formerly unavailable database
+owner-contamination tests executed successfully. The focused preliminary run
+also passed those two cases and both new race cases: 4 passed, with no failures,
+skips or deselections. These results overlap and are not additive.
+
+Full-suite security/regression subsets: Pass 1 foundation 15; Chunk 1
+capability/enqueue/cardinality/replay 68; Chunk 2 execution 210, S3 proof integrity
+24 and corrected 0025 migration/security lifecycle 9; Chunk 3 failure authority
+179; tenant PostgreSQL RLS 14; database role separation 5; generic durable job
+claim/finalization/foundation/retry-recovery 42. All passed. The complete suite
+also executed deterministic SQL/Python parity and affected M1/M2 regressions.
+
+Disposable lifecycle tests validated 0022 -> 0023 -> 0024 -> corrected 0025 ->
+0026, safe empty downgrade/re-upgrade, exact ACL/function/policy restoration,
+legacy and handled history preservation, and refusal to downgrade protected
+history or dependent live state. Accepted 0023/0024/0025 source and SQL hashes
+remain unchanged. Accepted 0026 was not edited. Function ownership, exact worker
+EXECUTE surface, absent PUBLIC leakage, restricted roles, table ownership and
+FORCE RLS remain covered by live PostgreSQL assertions.
+
+The accumulated Slice 5 diff and authority chain were reviewed together:
+authenticated LOGIN/session_user -> ServiceIdentity/tenant ceiling -> human
+capability and authorized durable intent -> protected claim -> database gate and
+deterministic handled execution -> protected technical observation -> fixed
+retry/recovery/dead-letter disposition and controlled projection/audit. Generic
+job routing and closed prototype helpers preserve that boundary; no alternate
+worker self-authorization route was found.
+
+All 159 repository Python files parsed successfully; nine affected modules and
+the two human OpenAPI routes passed import/schema checks using SQLite config.
+The single Alembic head and full Slice 5 down_revision chain were checked
+statically. git diff --check and new-file whitespace checks passed. Review of
+versionable files found no configured secrets, private keys, archives, temporary
+debug code, unrelated refactors or new future-slice implementation.
+
+After scoped fixture teardown, ap_employee_test again has zero public tables,
+no Alembic version table and no ap_execution schema; its owner is
+ap_employee_migration. Worker/execution-owner role restrictions were rechecked.
+Primary ap_employee was never connected to or mutated during closure validation.
+At that validation checkpoint, Slice 5 migrations had not been applied to primary;
+deployment was deferred until independent FINAL Slice 5 acceptance. No commit or
+push occurred during that checkpoint.
+
+M3 Slice 5 final repository closure (2026-10-23)
+
+Slice 5 is CLOSED. Pass 1 and Pass 2 Chunks 1, 2 and 3 are independently ACCEPTED.
+Final Slice 5 independent acceptance returned PASS. Implementation, acceptance,
+isolated test-cluster validation, primary deployment preflight, deployment and
+post-deployment verification are complete. M3 is NOT complete. Slice 6 has NOT
+started; this closure adds no future runtime, scheduler, daemon or outbox work.
+
+The accepted local topology separates PostgreSQL role catalogs by environment.
+The primary cluster contains ap_employee and no test worker LOGINs. The four
+obsolete test identities were removed from that cluster. The independent test
+cluster contains ap_employee_test, the actual ap_employee_worker privilege group,
+and permanent restricted ap_employee_worker_test_a, ap_employee_worker_test_a2,
+ap_employee_worker_test_b and ap_employee_worker_test_unmapped LOGINs with separate
+credentials. Its current local endpoint is localhost port 5433, PostgreSQL 17.11,
+with UTF8 database encoding and ap_employee_migration ownership. Port 5433 is a
+local operational choice, not a production architecture requirement. Real LOGIN
+authentication, session_user, RLS, SECURITY DEFINER and exact worker ACL tests are
+preserved; no substitute test privilege group was introduced.
+
+After correcting the initially provisioned test database encoding, the isolated
+cluster passed fresh migration through accepted head 0026 and safe empty
+downgrade. The complete Slice 5 focused selection passed 505 tests, 0 failed,
+0 skipped, 0 deselected. Normal entire-backend discovery passed 1,054 tests,
+0 failed, 0 skipped, 0 deselected. These overlapping runs are not additive.
+Both owner/admin contamination cases and both first-time RETRY/DEAD_LETTER
+disposition races executed successfully. Accepted Unicode whitespace execution
+and SQL/Python parity passed. No accepted implementation or migration was changed
+for the cluster cutover. The test database was left in its normal empty disposable
+state, with permanent roles retained.
+
+Primary preflight passed using only authoritative migration configuration.
+Accepted 0023_controlled_employee_runtime,
+0024_controlled_employee_execution_authority,
+0025_controlled_employee_database_execution and
+0026_controlled_employee_failure_authority were then applied successfully and
+committed once in the successful deployment transaction. Primary ap_employee on
+local port 5432 is UTF8, PostgreSQL 17.11, and its single Alembic revision is now
+0026_controlled_employee_failure_authority. Earlier prerequisite failures rolled
+back completely before the successful deployment; accepted migrations were not
+edited to resolve deployment prerequisites.
+
+Post-deployment read-only verification passed for table ownership, tenant-safe
+relationships, FORCE RLS, all 111 policies, exact worker/API/execution-owner ACLs,
+and immutability triggers. The 22 ap_execution functions include 17 SECURITY
+DEFINER functions and exactly eight worker entrypoints. Installed bodies,
+signatures, fixed trusted search_path, owners, PUBLIC EXECUTE revocation and
+internal-helper restrictions match accepted source. Application tables remain
+migration-owned; execution-owner restrictions and migration SET-only membership
+(ADMIN false, INHERIT false, SET true) remain intact. Primary has no provisioned
+worker LOGINs or ServiceIdentity mappings. No AP work was enqueued or executed
+for deployment verification.
+
+Every preexisting business row and original column was preserved: one legacy
+WORKING WorkItem, one COMPLETED Task, three COMPLETED legacy Actions, zero Jobs
+and zero Runs. Legacy provenance remains NULL and uncertified. All seven new
+controlled/history tables began empty; no capability assignment, plan, execution
+certificate, failure observation/disposition, diagnostic report, validation,
+APException or business projection was fabricated. Only the accepted unassigned
+capability-management permission catalog entry was added.
+
+After successful deployment, temporary CREATE ON DATABASE ap_employee for
+ap_employee_migration was manually revoked and verified absent. USAGE ON SCHEMA
+public WITH GRANT OPTION is intentionally retained as durable migration authority
+under the accepted ownership layout. Worker and execution-owner explicit schema
+USAGE grants depend on that grant chain; removing its grant option with CASCADE
+would remove required explicit grants. No runtime/worker/execution-owner schema
+CREATE or broad worker DML authority was introduced.
+
+Final repository closure changes documentation only; accepted implementation,
+migrations and tests remain byte-identical to the successfully validated tree.
+The retained 505/1,054 results therefore remain applicable without another full
+backend run. Local validation/deployment helpers, reports and credential files
+remain ignored and outside the Slice 5 commit. This entry accompanies the single
+cohesive Slice 5 completion commit. Final commit/push identity is reported by the
+closure operation rather than embedding a self-referential commit hash here.
+
+TEST_ADMIN_DATABASE_URL was not printed, edited or removed by Codex. Repository
+and deployment closure no longer require its temporary local entry once Git
+closure succeeds; it may then be removed manually. Future execution of the two
+owner-contamination tests still requires explicit disposable admin credentials.
+The other six isolated test connection settings remain required test setup.

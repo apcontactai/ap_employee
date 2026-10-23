@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db.session import validated_tenant_context
@@ -16,6 +16,7 @@ from app.services.background_job_finalization import (
     TechnicalFailure, TechnicalFailureCode,
 )
 from app.services.background_jobs import JOB_DEFINITIONS, JobType
+from app.services.controlled_job_routing import reject_generic_controlled_job
 
 
 class StaleJobRecoveryError(RuntimeError):
@@ -91,9 +92,12 @@ def disposition_failed_job(
     db: Session, *, organization_id: UUID, job_id: UUID,
 ) -> BackgroundJobStatus:
     """Dispose one closed technical attempt; the caller alone commits."""
+    if db.get_bind().dialect.name == "postgresql" and db.scalar(text("SELECT pg_has_role(session_user,'ap_employee_worker','MEMBER')")):
+        return BackgroundJobStatus(db.scalar(text("SELECT ap_execution.dispose_failed_step(:job)"), {"job":job_id}))
     _require_tenant_postgresql(db, organization_id)
     if not isinstance(job_id, UUID):
         raise ValueError("A job UUID is required.")
+    reject_generic_controlled_job(db, job_id)
     with db.no_autoflush:
         job = db.scalar(
             select(BackgroundJob).where(
@@ -133,6 +137,12 @@ def recover_next_expired_job(
     db: Session, *, organization_id: UUID,
 ) -> RecoveredJob | None:
     """Close one expired attempt and dispose it atomically; caller commits."""
+    if db.get_bind().dialect.name == "postgresql" and db.scalar(text("SELECT pg_has_role(session_user,'ap_employee_worker','MEMBER')")):
+        actual = db.scalar(text("SELECT organization_id FROM public.service_identities WHERE database_role_name=session_user AND status='ACTIVE' AND purpose='AP_WORK_ITEM_STEP'"))
+        if actual != organization_id:
+            raise ValueError("Authenticated worker recovery assertion failed.")
+        raw = db.scalar(text("SELECT ap_execution.recover_expired_step()"))
+        return None if raw is None else RecoveredJob(UUID(raw["organization_id"]),UUID(raw["job_id"]),UUID(raw["run_id"]),raw["attempt_number"],BackgroundJobStatus(raw["status"]))
     _require_tenant_postgresql(db, organization_id)
     with db.no_autoflush:
         job = db.scalar(
@@ -148,6 +158,7 @@ def recover_next_expired_job(
         )
         if job is None:
             return None
+        reject_generic_controlled_job(db, job.id)
         _registered_policy(job)
         run = db.scalar(
             select(BackgroundJobRun).where(

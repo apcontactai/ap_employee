@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from uuid import UUID
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -230,7 +231,7 @@ def _interpret_invoice_validation_result(
             db,
             organization_id=organization_id,
             work_item_id=action.work_item_id,
-            exception_type=ExceptionType.VENDOR,
+            exception_type=ExceptionType.SYSTEM,
         )
 
         if exception is None:
@@ -290,15 +291,21 @@ def _interpret_invoice_validation_result(
     }
 
 
+@dataclass(frozen=True)
+class OpenExceptionReference:
+    id: UUID
+    exception_type: ExceptionType
+
+
 def _get_existing_open_exception(
     db: Session,
     *,
     organization_id: UUID,
     work_item_id: UUID,
     exception_type: ExceptionType,
-) -> APException | None:
-    exceptions = db.scalars(
-        select(APException).where(
+) -> OpenExceptionReference | None:
+    exception = db.execute(
+        select(APException.id, APException.exception_type).where(
             APException.organization_id == organization_id,
             APException.work_item_id == work_item_id,
             APException.exception_type == exception_type,
@@ -308,10 +315,10 @@ def _get_existing_open_exception(
                     ExceptionStatus.DISMISSED,
                 }
             ),
-        )
-    ).all()
+        ).order_by(APException.opened_at, APException.id).limit(1)
+    ).one_or_none()
 
-    return exceptions[0] if exceptions else None
+    return OpenExceptionReference(*exception) if exception else None
 
 
 def _optional_uuid(value: object) -> UUID | None:

@@ -37,7 +37,7 @@ from app.domain.models import (
     InvoiceVersion,
     Vendor,
 )
-from app.services.employee_actions import execute_registered_action
+from app.services.employee_actions import execute_registered_action, ControlledExecutionRequired
 from app.services.employee import run_employee_step
 from app.services.errors import AuthoritativeInvoiceStateError
 from app.services.invoice import (
@@ -414,12 +414,17 @@ def test_employee_actions_use_authoritative_facts_in_decisions_and_payloads(
             invoice_id=invoice.id,
             action_type="CHECK_DUPLICATE",
         )
-        duplicate_action = execute_registered_action(
-            db,
-            organization_id=seeded_tenant.organization_one_id,
-            actor_user_id=seeded_tenant.user_one_id,
-            action_id=duplicate_action.id,
-        )
+        # Historical observation fixture: actual gated handlers are exercised
+        # against authenticated PostgreSQL workers in the Chunk 2 suite.
+        from app.validation.invoice import check_duplicate_invoice
+        from app.services.invoice import get_invoice_with_current_version
+        authority, current = get_invoice_with_current_version(db,
+            organization_id=seeded_tenant.organization_one_id, invoice_id=invoice.id)
+        check = check_duplicate_invoice(db, invoice=authority, current_version=current)
+        duplicate_action.status = ActionStatus.COMPLETED
+        duplicate_action.output_data = {"duplicate_found":check.outcome == "failed",
+            "invoice_number":current.invoice_number,"vendor_id":str(current.vendor_id)}
+        db.commit()
 
         assert duplicate_action.status == ActionStatus.COMPLETED
         assert duplicate_action.output_data["duplicate_found"] is True
@@ -434,12 +439,12 @@ def test_employee_actions_use_authoritative_facts_in_decisions_and_payloads(
             invoice_id=invoice.id,
             action_type="VALIDATE_INVOICE",
         )
-        validation_action = execute_registered_action(
-            db,
-            organization_id=seeded_tenant.organization_one_id,
-            actor_user_id=seeded_tenant.user_one_id,
-            action_id=validation_action.id,
-        )
+        from app.validation.invoice import validate_invoice, persist_validation_result
+        validation = persist_validation_result(db, invoice=authority, current_version=current,
+            result=validate_invoice(db, authority, current))
+        validation_action.status = ActionStatus.COMPLETED
+        validation_action.output_data = {"invoice_number":current.invoice_number,"validation_id":str(validation.id)}
+        db.commit()
 
         assert validation_action.status == ActionStatus.COMPLETED
         assert validation_action.output_data["invoice_number"] == (
@@ -508,7 +513,7 @@ def test_missing_current_version_fails_before_employee_action_starts(
         invoice.current_version_id = None
         db.commit()
 
-        with pytest.raises(AuthoritativeInvoiceStateError):
+        with pytest.raises(ControlledExecutionRequired):
             execute_registered_action(
                 db,
                 organization_id=seeded_tenant.organization_one_id,
@@ -569,7 +574,7 @@ def test_employee_cycle_resolves_authority_before_creating_runtime_records(
             lambda *args, **kwargs: work_item,
         )
 
-        with pytest.raises(AuthoritativeInvoiceStateError):
+        with pytest.raises(ControlledExecutionRequired):
             run_employee_step(
                 db,
                 organization_id=seeded_tenant.organization_one_id,

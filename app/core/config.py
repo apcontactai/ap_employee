@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     browser_session_lifetime_seconds: int = 8 * 60 * 60
     database_url: str = "postgresql+psycopg://localhost:5432/ap_employee"
     migration_database_url: SecretStr | None = None
+    worker_database_url: SecretStr | None = None
+    worker_service_identity_id: UUID | None = None
+    worker_organization_id: UUID | None = None
     document_storage_root: Path = Path("data/documents")
     max_document_size_bytes: int = 20 * 1024 * 1024
     gemini_api_key: SecretStr | None = None
@@ -82,6 +85,21 @@ class Settings(BaseSettings):
             ) from error
         if backend != "postgresql":
             raise ValueError("MIGRATION_DATABASE_URL must use PostgreSQL.")
+        return value
+
+    @field_validator("worker_database_url")
+    @classmethod
+    def require_postgres_worker_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        try:
+            url = make_url(value.get_secret_value())
+        except ArgumentError as error:
+            raise ValueError("WORKER_DATABASE_URL must be a valid PostgreSQL URL.") from error
+        if (url.get_backend_name() != "postgresql" or not url.username or
+                url.username in {"ap_employee_worker", "ap_employee_migration",
+                                 "ap_employee_user", "postgres"}):
+            raise ValueError("WORKER_DATABASE_URL requires a dedicated worker LOGIN.")
         return value
 
     @field_validator("oidc_allowed_algorithms")
@@ -261,6 +279,21 @@ class Settings(BaseSettings):
                 "DATABASE_URL is runtime-only and is not used as a fallback."
             )
         return self.migration_database_url.get_secret_value()
+
+    def require_worker_configuration(self) -> tuple[str, UUID, UUID]:
+        """Return deployment-owned worker connection and tenant assignment."""
+
+        if (
+            self.worker_database_url is None
+            or self.worker_service_identity_id is None
+            or self.worker_organization_id is None
+        ):
+            raise RuntimeError("Worker database URL, service identity and organization are required.")
+        return (
+            self.worker_database_url.get_secret_value(),
+            self.worker_service_identity_id,
+            self.worker_organization_id,
+        )
 
 
 @lru_cache

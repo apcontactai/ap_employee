@@ -19,11 +19,18 @@ from app.domain.models import (
     InvoiceVersion,
     LegalEntity,
     Organization,
+    Employee,
+    ServiceIdentity,
     User,
     Vendor,
 )
-from app.domain.permissions import PermissionCode
 
+# Independent historical snapshot: later permissions belong to later migrations.
+EXPECTED_0009_PERMISSION_CODES = {
+    "vendor.read", "vendor.create", "invoice.read", "invoice.create", "invoice.correct",
+    "invoice.process", "invoice.review", "invoice.complete", "document.read",
+    "document.upload", "approval.decide",
+}
 
 def load_migration(filename):
     spec = spec_from_file_location(filename, Path(__file__).resolve().parents[1] / "alembic/versions" / filename)
@@ -50,6 +57,8 @@ def test_migration_seeds_only_catalog_preserves_records_and_matches_orm():
             LegalEntity,
             InvoiceVersion,
             Invoice,
+            Employee,
+            ServiceIdentity,
             AuditEvent,
         ):
             model.__table__.create(connection)
@@ -68,7 +77,7 @@ def test_migration_seeds_only_catalog_preserves_records_and_matches_orm():
                              "organization_memberships", "external_human_identities"]
             before = {name: connection.execute(text(f"SELECT * FROM {name}")).all() for name in legacy_tables}
             migration.upgrade()
-            assert set(connection.scalars(text("SELECT code FROM permissions"))) == {p.value for p in PermissionCode}
+            assert set(connection.scalars(text("SELECT code FROM permissions"))) == EXPECTED_0009_PERMISSION_CODES
             for name in ("roles", "role_permissions", "membership_role_assignments"):
                 assert connection.scalar(text(f"SELECT count(*) FROM {name}")) == 0
             assert {name: connection.execute(text(f"SELECT * FROM {name}")).all() for name in legacy_tables} == before
@@ -89,7 +98,7 @@ def test_migration_seeds_only_catalog_preserves_records_and_matches_orm():
 
 def test_postgresql_offline_rbac_sql_and_single_head(monkeypatch):
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0022_background_job_retry_recovery"]
+    assert script.get_heads() == ["0026_controlled_employee_failure_authority"]
     assert script.get_revision("0009_rbac_foundation").down_revision == "0008_identity_membership"
     monkeypatch.setenv(
         "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"
@@ -100,7 +109,7 @@ def test_postgresql_offline_rbac_sql_and_single_head(monkeypatch):
         config = Config("alembic.ini", output_buffer=output)
         command.upgrade(config, "0008_identity_membership:0009_rbac_foundation", sql=True)
         sql = output.getvalue()
-        assert sql.count("INSERT INTO permissions") == len(PermissionCode)
+        assert sql.count("INSERT INTO permissions") == len(EXPECTED_0009_PERMISSION_CODES)
         for table in ("roles", "role_permissions", "membership_role_assignments"):
             assert f"INSERT INTO {table}" not in sql
         assert "FOREIGN KEY(membership_id, organization_id)" in sql

@@ -21,6 +21,8 @@ from app.domain.models import (
     EmployeeAction,
 )
 from app.services.employee_action_freshness import current_invoice_action_proof
+from app.domain.registered_employee_actions import registered_employee_action
+from pydantic import ValidationError
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ def plan_next_action(
     *,
     organization_id: UUID,
     work_item_id: UUID,
+    controlled_only: bool = False,
 ) -> PlannedAction | None:
     """Determine the next deterministic AP Employee action.
 
@@ -91,11 +94,13 @@ def plan_next_action(
         WorkItemStatus.COMPLETED,
         WorkItemStatus.CANCELLED,
         WorkItemStatus.FAILED,
+        WorkItemStatus.BLOCKED,
+        WorkItemStatus.FAILED_TECHNICAL,
     }:
         return None
 
     open_exception = db.scalar(
-        select(APException).where(
+        select(APException.id).where(
             APException.organization_id == organization_id,
             APException.work_item_id == work_item.id,
             APException.status.not_in(
@@ -108,15 +113,10 @@ def plan_next_action(
     )
 
     if open_exception is not None:
-        return PlannedAction(
-            action_type="INVESTIGATE_EXCEPTION",
-            task_type="EXCEPTION_INVESTIGATION",
-            reason=(
-                "An unresolved AP exception is preventing "
-                "normal work from continuing."
-            ),
-            priority=10,
-        )
+        return None
+
+    from app.services.controlled_execution_proof import reject_quarantined_history
+    reject_quarantined_history(db, organization_id=organization_id, work_item_id=work_item.id)
 
     completed_actions = list(
         db.scalars(
@@ -131,7 +131,16 @@ def plan_next_action(
         action.action_type for action in completed_actions
         if action.action_type not in {"CHECK_DUPLICATE", "VALIDATE_INVOICE"}
     }
+    if controlled_only:
+        from app.services.controlled_execution_proof import current_clean_duplicate_execution
+        proof = current_clean_duplicate_execution(db, organization_id=organization_id, work_item_id=work_item.id)
+        if proof is not None:
+            completed_action_types.add("CHECK_DUPLICATE")
     for action in completed_actions:
+        if controlled_only:
+            # Mutable/legacy Action JSON is diagnostic history, never controlled
+            # planning evidence. Current clean proof came from protected history.
+            continue
         if action.action_type in {"CHECK_DUPLICATE", "VALIDATE_INVOICE"}:
             if (action.action_type == "CHECK_DUPLICATE"
                     and (not isinstance(action.output_data, dict)
@@ -150,6 +159,7 @@ def plan_next_action(
                     ActionStatus.RUNNING,
                 }
             ),
+            *([EmployeeAction.plan_revision_id.is_not(None)] if controlled_only else []),
         )
     )
 
@@ -176,17 +186,6 @@ def plan_next_action(
                 "but has not completed deterministic validation."
             ),
             priority=30,
-        )
-
-    if work_item.status == WorkItemStatus.NEW:
-        return PlannedAction(
-            action_type="INITIAL_INVOICE_PROCESSING",
-            task_type="INITIAL_INVOICE_PROCESSING",
-            reason=(
-                "The work item is new and requires initial "
-                "invoice processing."
-            ),
-            priority=40,
         )
 
     return None

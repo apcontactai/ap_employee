@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import func, null, select
+from sqlalchemy import func, null, select, text
 from sqlalchemy.orm import Session
 
 from app.db.session import validated_tenant_context
 from app.domain.enums import BackgroundJobRunOutcome, BackgroundJobStatus
 from app.domain.models import BackgroundJob, BackgroundJobRun
 from app.services.background_job_claims import ClaimedJob
+from app.services.controlled_job_routing import reject_generic_controlled_job
 
 
 class TechnicalFailureCode(str, Enum):
@@ -86,6 +87,11 @@ def _lock_and_validate(db: Session, claim: ClaimedJob) -> tuple[BackgroundJob, B
 
 def complete_claimed_job(db: Session, *, claim: ClaimedJob) -> None:
     """Close the current attempt successfully; the caller alone commits."""
+    if not isinstance(claim, ClaimedJob):
+        raise ValueError("A durable job claim is required.")
+    if db.get_bind().dialect.name == "postgresql" and db.scalar(text("SELECT pg_has_role(session_user,'ap_employee_worker','MEMBER')")):
+        raise StaleJobClaimError("Worker success requires the complete protected executor.")
+    reject_generic_controlled_job(db, claim.job_id)
     job, run, finish_time = _lock_and_validate(db, claim)
     job.status = BackgroundJobStatus.COMPLETED
     job.lease_owner = None
@@ -103,6 +109,14 @@ def fail_claimed_job(
     """Record a safe technical failure without assigning retry policy."""
     if not isinstance(failure, TechnicalFailure):
         raise ValueError("A controlled technical failure is required.")
+    if not isinstance(claim, ClaimedJob):
+        raise ValueError("A durable job claim is required.")
+    if db.get_bind().dialect.name == "postgresql" and db.scalar(text("SELECT pg_has_role(session_user,'ap_employee_worker','MEMBER')")):
+        db.execute(text("SELECT ap_execution.fail_claimed_step(:job,:run,:attempt,:owner,:code)"),
+                   {"job":claim.job_id,"run":claim.run_id,"attempt":claim.attempt_number,
+                    "owner":claim.lease_owner,"code":failure.code.value})
+        return
+    reject_generic_controlled_job(db, claim.job_id)
     job, run, finish_time = _lock_and_validate(db, claim)
     payload = failure.payload()
     job.status = BackgroundJobStatus.FAILED_TECHNICAL

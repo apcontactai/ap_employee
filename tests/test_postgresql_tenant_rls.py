@@ -77,6 +77,8 @@ from app.services.vendor import create_vendor
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 PROTECTED_TABLES = {
+    "controlled_failure_observations", "controlled_failure_dispositions", "controlled_worker_reports",
+    "controlled_step_executions",
     "vendors",
     "invoices",
     "invoice_versions",
@@ -97,7 +99,15 @@ PROTECTED_TABLES = {
     "registrations",
     "background_jobs",
     "background_job_runs",
+    "service_identities",
+    "employee_capability_assignments",
+    "work_plan_revisions",
+    "organization_memberships",
+    "legal_entities",
+    "audit_events",
 }
+WORKER_DISCOVERY_RLS_TABLES = {"organization_memberships", "legal_entities", "audit_events"}
+FAILURE_HISTORY_TABLES = {"controlled_failure_observations", "controlled_failure_dispositions", "controlled_worker_reports"}
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,
     reason="TEST_DATABASE_URL is not configured for disposable PostgreSQL validation.",
@@ -261,7 +271,40 @@ def test_live_role_is_not_superuser_or_bypassrls(postgresql_engine, pg_tenants):
                 "AND qual IS NOT NULL AND with_check IS NOT NULL"
             )
         )
-        assert policy_count == len(PROTECTED_TABLES)
+        assert policy_count == len(PROTECTED_TABLES - {"service_identities", "controlled_step_executions"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        for table in FAILURE_HISTORY_TABLES:
+            assert set(connection.scalars(text("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename=:table"), {"table": table})) == {
+                "failure_history_read", "failure_worker_ceiling", "failure_owner_authority", "failure_owner_ceiling_authority",
+            }
+        for table in WORKER_DISCOVERY_RLS_TABLES:
+            policies = set(connection.scalars(text(
+                "SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename=:table"
+            ), {"table": table}))
+            expected = {f"api_select_{table}", f"worker_select_{table}",
+                        f"worker_tenant_{table}", f"migration_maintenance_{table}",
+                        f"execution_owner_{table}", f"execution_owner_ceiling_{table}"}
+            if table == "audit_events":
+                expected |= {"api_insert_audit_events", "worker_insert_audit_events", "worker_audit_attribution"}
+            assert policies == expected
+        service_identity_policies = set(connection.scalars(text(
+            "SELECT policyname FROM pg_policies WHERE schemaname = 'public' "
+            "AND tablename = 'service_identities'"
+        )))
+        assert service_identity_policies == {
+            "migration_service_identity_maintenance",
+            "worker_own_service_identity",
+            "execution_owner_service_identities",
+            "execution_owner_ceiling_service_identities",
+        }
+        history_policies = set(connection.scalars(text(
+            "SELECT policyname FROM pg_policies WHERE schemaname='public' "
+            "AND tablename='controlled_step_executions'"
+        )))
+        assert history_policies == {
+            "execution_history_read", "execution_history_worker_ceiling",
+            "execution_owner_controlled_step_executions",
+            "execution_owner_ceiling_controlled_step_executions",
+        }
 
 
 def test_bootstrap_tables_work_before_context_and_business_tables_fail_closed(

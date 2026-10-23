@@ -10,6 +10,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
 from app.db.base import Base
+from app.db.transaction_id import FullTransactionId
 from app.domain.enums import (
     ActionStatus,
     BackgroundJobRunOutcome,
@@ -189,6 +191,28 @@ class OrganizationMembership(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("user_id", "organization_id", name="uq_memberships_user_organization"),
         UniqueConstraint("id", "organization_id", name="uq_memberships_id_organization"),
+    )
+
+
+class ServiceIdentity(TimestampMixin, Base):
+    """Deployment-assigned, non-human worker identity; no business authority."""
+
+    __tablename__ = "service_identities"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    database_role_name: Mapped[str] = mapped_column(String(63), nullable=False, unique=True)
+    purpose: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_service_identities_id_organization"),
+        CheckConstraint("length(trim(purpose)) > 0", name="ck_service_identities_purpose"),
+        CheckConstraint("length(trim(database_role_name)) > 0",
+                        name="ck_service_identities_database_role_name"),
+        CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_service_identities_status"),
     )
 
 
@@ -1161,6 +1185,8 @@ class AuditEvent(Base):
         Uuid,
         ForeignKey("users.id", ondelete="RESTRICT"),
     )
+    actor_service_identity_id: Mapped[UUID | None] = mapped_column(Uuid)
+    actor_employee_id: Mapped[UUID | None] = mapped_column(Uuid)
     event_type: Mapped[str] = mapped_column(
         String(100),
         nullable=False,
@@ -1192,6 +1218,17 @@ class AuditEvent(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_audit_events_id_organization"),
+        ForeignKeyConstraint(
+            ["actor_service_identity_id", "organization_id"],
+            ["service_identities.id", "service_identities.organization_id"],
+            ondelete="RESTRICT", name="fk_audit_events_service_identity_organization",
+        ),
+        ForeignKeyConstraint(
+            ["actor_employee_id", "organization_id"],
+            ["employees.id", "employees.organization_id"],
+            ondelete="RESTRICT", name="fk_audit_events_employee_organization",
+        ),
         Index(
             "ix_audit_events_organization_entity",
             "organization_id",
@@ -1754,6 +1791,50 @@ class Employee(TimestampMixin, Base):
     )
 
 
+class EmployeeCapabilityAssignment(Base):
+    """An immutable assignment revision for the built-in AP checks profile."""
+
+    __tablename__ = "employee_capability_assignments"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    employee_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    profile_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)
+    changed_by_membership_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["employee_id", "organization_id"],
+            ["employees.id", "employees.organization_id"],
+            ondelete="RESTRICT", name="fk_capability_assignments_employee_organization",
+        ),
+        ForeignKeyConstraint(
+            ["changed_by_membership_id", "organization_id"],
+            ["organization_memberships.id", "organization_memberships.organization_id"],
+            ondelete="RESTRICT", name="fk_capability_assignments_membership_organization",
+        ),
+        UniqueConstraint("id", "organization_id", "employee_id",
+                         name="uq_capability_assignments_id_organization_employee"),
+        UniqueConstraint("employee_id", "revision_number",
+                         name="uq_capability_assignments_employee_revision"),
+        CheckConstraint("revision_number >= 1", name="ck_capability_assignments_revision"),
+        CheckConstraint("profile_key = 'AP_DETERMINISTIC_CHECKS' AND profile_version = 1",
+                        name="ck_capability_assignments_profile"),
+        CheckConstraint("decision IN ('ASSIGNED', 'REVOKED')",
+                        name="ck_capability_assignments_decision"),
+        Index("ix_capability_assignments_current", "organization_id", "employee_id",
+              desc("revision_number")),
+    )
+
+
 class APWorkItem(TimestampMixin, Base):
     __tablename__ = "ap_work_items"
 
@@ -1856,6 +1937,8 @@ class APWorkItem(TimestampMixin, Base):
             "organization_id",
             name="uq_ap_work_items_id_organization",
         ),
+        UniqueConstraint("id", "organization_id", "invoice_id",
+                         name="uq_ap_work_items_id_organization_invoice"),
         ForeignKeyConstraint(
             ["employee_id", "organization_id"],
             ["employees.id", "employees.organization_id"],
@@ -1882,6 +1965,76 @@ class APWorkItem(TimestampMixin, Base):
     )
 
 
+class WorkPlanRevision(Base):
+    """Accepted bounded plan history; current means greatest revision number."""
+
+    __tablename__ = "work_plan_revisions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    work_item_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    invoice_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    source_invoice_version_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    planner_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    planner_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    intended_action_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    intended_action_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    initiating_membership_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    authorization_audit_event_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    correlation_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    prerequisite_execution_run_id: Mapped[UUID | None] = mapped_column(Uuid, deferred=True, server_default=FetchedValue())
+    __mapper_args__ = {"eager_defaults": False}
+    accepted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["prerequisite_execution_run_id", "organization_id", "work_item_id", "invoice_id"],
+            ["controlled_step_executions.run_id", "controlled_step_executions.organization_id",
+             "controlled_step_executions.work_item_id", "controlled_step_executions.invoice_id"],
+            ondelete="RESTRICT", name="fk_plan_trusted_prerequisite", use_alter=True,
+        ),
+        ForeignKeyConstraint(
+            ["work_item_id", "organization_id", "invoice_id"],
+            ["ap_work_items.id", "ap_work_items.organization_id", "ap_work_items.invoice_id"],
+            ondelete="RESTRICT", name="fk_work_plan_revisions_work_item_invoice",
+        ),
+        ForeignKeyConstraint(
+            ["source_invoice_version_id", "invoice_id", "organization_id"],
+            ["invoice_versions.id", "invoice_versions.invoice_id", "invoice_versions.organization_id"],
+            ondelete="RESTRICT", name="fk_work_plan_revisions_invoice_version",
+        ),
+        ForeignKeyConstraint(
+            ["initiating_membership_id", "organization_id"],
+            ["organization_memberships.id", "organization_memberships.organization_id"],
+            ondelete="RESTRICT", name="fk_work_plan_revisions_initiating_membership",
+        ),
+        ForeignKeyConstraint(
+            ["authorization_audit_event_id", "organization_id"],
+            ["audit_events.id", "audit_events.organization_id"],
+            ondelete="RESTRICT", name="fk_work_plan_revisions_authorization_audit",
+        ),
+        UniqueConstraint("id", "organization_id", "work_item_id",
+                         name="uq_work_plan_revisions_id_organization_work_item"),
+        UniqueConstraint("work_item_id", "revision_number",
+                         name="uq_work_plan_revisions_work_item_revision"),
+        CheckConstraint("revision_number >= 1", name="ck_work_plan_revisions_revision"),
+        CheckConstraint("planner_key = 'DETERMINISTIC_AP_STEP' AND planner_version = 1",
+                        name="ck_work_plan_revisions_planner"),
+        CheckConstraint(
+            "intended_action_type IN ('CHECK_DUPLICATE', 'VALIDATE_INVOICE') "
+            "AND intended_action_version = 1",
+            name="ck_work_plan_revisions_action",
+        ),
+        Index("ix_work_plan_revisions_latest", "organization_id", "work_item_id",
+              desc("revision_number")),
+    )
+
+
 class APTask(TimestampMixin, Base):
     __tablename__ = "ap_tasks"
 
@@ -1901,6 +2054,7 @@ class APTask(TimestampMixin, Base):
         nullable=False,
         index=True,
     )
+    plan_revision_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     employee_id: Mapped[UUID] = mapped_column(
         Uuid,
         nullable=False,
@@ -1982,6 +2136,12 @@ class APTask(TimestampMixin, Base):
             name="fk_ap_tasks_work_item_organization",
         ),
         ForeignKeyConstraint(
+            ["plan_revision_id", "organization_id", "work_item_id"],
+            ["work_plan_revisions.id", "work_plan_revisions.organization_id",
+             "work_plan_revisions.work_item_id"],
+            ondelete="RESTRICT", name="fk_ap_tasks_plan_revision_work_item",
+        ),
+        ForeignKeyConstraint(
             ["employee_id", "organization_id"],
             ["employees.id", "employees.organization_id"],
             ondelete="RESTRICT",
@@ -2019,6 +2179,13 @@ class EmployeeAction(TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    plan_revision_id: Mapped[UUID | None] = mapped_column(Uuid)
+    action_version: Mapped[int | None] = mapped_column(Integer)
+    capability_assignment_id: Mapped[UUID | None] = mapped_column(Uuid)
+    background_job_id: Mapped[UUID | None] = mapped_column(Uuid)
+    gate_decision: Mapped[str | None] = mapped_column(String(20))
+    gate_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    gate_service_identity_id: Mapped[UUID | None] = mapped_column(Uuid)
     action_type: Mapped[str] = mapped_column(
         String(100),
         nullable=False,
@@ -2086,6 +2253,17 @@ class EmployeeAction(TimestampMixin, Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_employee_action_id_organization"),
+        CheckConstraint("action_version IS NULL OR action_version >= 1",
+                        name="ck_employee_actions_action_version"),
+        CheckConstraint("(plan_revision_id IS NULL AND action_version IS NULL) OR "
+                        "(plan_revision_id IS NOT NULL AND action_version IS NOT NULL)",
+                        name="ck_employee_actions_plan_version_pair"),
+        CheckConstraint("gate_decision IS NULL OR gate_decision IN ('ALLOWED', 'DENIED', 'STALE')",
+                        name="ck_employee_actions_gate_decision"),
+        CheckConstraint("(gate_decision IS NULL AND gate_checked_at IS NULL) OR "
+                        "(gate_decision IS NOT NULL AND gate_checked_at IS NOT NULL)",
+                        name="ck_employee_actions_gate_time"),
         ForeignKeyConstraint(
             ["employee_id", "organization_id"],
             ["employees.id", "employees.organization_id"],
@@ -2103,6 +2281,29 @@ class EmployeeAction(TimestampMixin, Base):
             ["ap_tasks.id", "ap_tasks.organization_id"],
             ondelete="RESTRICT",
             name="fk_employee_actions_task_organization",
+        ),
+        ForeignKeyConstraint(
+            ["plan_revision_id", "organization_id", "work_item_id"],
+            ["work_plan_revisions.id", "work_plan_revisions.organization_id",
+             "work_plan_revisions.work_item_id"],
+            ondelete="RESTRICT", name="fk_employee_actions_plan_revision_work_item",
+        ),
+        ForeignKeyConstraint(
+            ["capability_assignment_id", "organization_id", "employee_id"],
+            ["employee_capability_assignments.id",
+             "employee_capability_assignments.organization_id",
+             "employee_capability_assignments.employee_id"],
+            ondelete="RESTRICT", name="fk_employee_actions_capability_assignment_employee",
+        ),
+        ForeignKeyConstraint(
+            ["background_job_id", "organization_id"],
+            ["background_jobs.id", "background_jobs.organization_id"],
+            ondelete="RESTRICT", name="fk_employee_actions_background_job_organization",
+        ),
+        ForeignKeyConstraint(
+            ["gate_service_identity_id", "organization_id"],
+            ["service_identities.id", "service_identities.organization_id"],
+            ondelete="RESTRICT", name="fk_employee_actions_gate_service_organization",
         ),
     )
 
@@ -2375,6 +2576,9 @@ class BackgroundJobRun(Base):
     job_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
     lease_owner: Mapped[str] = mapped_column(String(128), nullable=False)
+    claim_service_identity_id: Mapped[UUID | None] = mapped_column(Uuid, deferred=True, server_default=FetchedValue())
+    claim_transaction_id: Mapped[str | None] = mapped_column(FullTransactionId(), deferred=True, server_default=FetchedValue())
+    __mapper_args__ = {"eager_defaults": False}
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[BackgroundJobRunOutcome | None] = mapped_column(
@@ -2389,6 +2593,12 @@ class BackgroundJobRun(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_job_run_id_organization"),
+        ForeignKeyConstraint(["claim_service_identity_id", "organization_id"],
+                             ["service_identities.id", "service_identities.organization_id"],
+                             ondelete="RESTRICT", name="fk_job_run_claim_identity"),
+        CheckConstraint("(claim_service_identity_id IS NULL) = (claim_transaction_id IS NULL)",
+                        name="ck_job_run_claim_pair"),
         ForeignKeyConstraint(
             ["job_id", "organization_id"],
             ["background_jobs.id", "background_jobs.organization_id"],
@@ -2427,3 +2637,8 @@ class BackgroundJobRun(Base):
         Index("ix_background_job_runs_history", "organization_id", "job_id",
               desc("attempt_number")),
     )
+
+
+# Register the protected table with the same metadata used by migrations/tests.
+from app.domain.controlled_execution import ControlledStepExecution  # noqa: E402,F401
+from app.domain import controlled_failure  # noqa: E402,F401

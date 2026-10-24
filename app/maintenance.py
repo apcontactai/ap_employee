@@ -91,7 +91,7 @@ round-robin starting responsibility rotates; no transaction spans polling.
         item = claim if claim is not None else self._delivery
         if item is not None:
             record.update(job_id=str(item.job_id))
-            if isinstance(item, OutboxClaim):
+            if isinstance(item, (OutboxClaim, _DeliveryState)):
                 record.update(outbox_id=str(item.id), run_id=str(item.source_run_id), delivery_attempt=item.delivery_attempts)
             else:
                 record.update(run_id=str(item.run_id), attempt=item.attempt_number)
@@ -190,7 +190,7 @@ round-robin starting responsibility rotates; no transaction spans polling.
         if state.status not in {"PENDING", "DELIVERED", "QUARANTINED"}:
             raise WorkerStartupError("MAINTENANCE_DELIVERY_RESULT")
         result = "DELIVERY_RECOVERED_" + state.status
-        self._event(result)
+        self._event(result, state)
         return result
 
     def _claim_delivery(self):

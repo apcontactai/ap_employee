@@ -1,10 +1,19 @@
 AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
-Snapshot date: 2026-10-23
+Snapshot date: 2026-10-24
 Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
+
+Latest milestone status (2026-10-24): **M3 CLOSED**. Final independent M3 Slice 6 /
+M3 acceptance is PASS. Source and verified primary are both at
+0027_controlled_internal_outbox. Primary worker LOGIN / ServiceIdentity remains
+UNPROVISIONED; worker and maintenance processes have NOT been launched on primary.
+Runtime activation requires a separate authorized operational step. The next
+engineering milestone is M4; no M4 implementation is included in this closure.
+Historical entries below retain the status at the time they were recorded; the
+final operational/repository closure entry records the current state.
 
 1. Purpose of This Document
 
@@ -3445,7 +3454,7 @@ Closure static checks passed: 167 Python AST checks, safe imports, credential sc
 and git diff checks. Accepted executable/test source remains unchanged in this
 documentation-only repository closure; PostgreSQL suites were not rerun.
 
-NON-BLOCKING CHUNK 3 FOLLOW-UP — explicit Chunk 4 review/validation considerations:
+NON-BLOCKING CHUNK 3 FOLLOW-UP — historical carry-forward, resolved in Chunk 4 below:
 
 A. Maintenance recovery diagnostic attribution. recover_delivery() can log IDs
 from self._delivery when the recovered row is not passed explicitly, so a process
@@ -3476,4 +3485,180 @@ with zero failures/skips/deselections; final crash/concurrency/E2E acceptance;
 operational/runtime instructions; decisions on the two non-blocking follow-ups;
 the source/primary deployment decision for 0027 and primary deployment verification
 only if authorized; final independent Slice 6/M3 acceptance; and final Git closure.
-Chunk 4 has NOT started in this task. M3 remains open.
+At Chunk 3 repository closure, Chunk 4 had NOT started. M3 remains open;
+subsequent final preparation is recorded below.
+
+M3 Slice 6 Chunk 4 — final M3 preparation (2026-10-24, final acceptance pending)
+
+Chunks 1, 2 and 3 are accepted and CLOSED. Final validation/operational readiness
+preparation is complete for independent review. M3 is NOT complete: final
+independent acceptance, explicitly authorized primary deployment and Git closure
+remain pending. No M4 work has begun.
+
+Both carried-forward Chunk 3 findings are resolved in this uncommitted tree:
+
+- recover_delivery() passes its actual validated recovered row to diagnostic
+  logging. The formatter handles that reference-only row explicitly, rather than
+  using another outstanding self._delivery. A real PostgreSQL two-event regression
+  checks the emitted event/Job/Run IDs while a different delivery remains pending.
+  No database authority, audit or financial transition was changed.
+- Execution-recovery subprocess competitors finish startup, publish distinct
+  backend PIDs through atomic readiness files, then await a common release before
+  recovery. Both advisory-coordinated and advisory-bypassed variants assert one
+  authoritative recovery/observation/disposition and safe losing outcomes.
+
+Seven additional independent-process scenarios cover clean duplicate, duplicate
+found, missing-number warning, validation pass/fail, DENIED and STALE. A separate
+human request authorizes validation after duplicate clearance; the worker never
+creates that continuation. Clean validation remains at the unsupported-next-work
+boundary. Exact intent/Run/certificate/exception counts and a subsequent idle
+worker/maintenance pass prove no duplicate effect or automatic workflow work.
+The operations guide maps the complete A–W E2E/crash/concurrency/security matrix
+to executable tests across the accepted runtime.
+
+Final complete backend validation on verified isolated PostgreSQL 17.11 UTF8
+ap_employee_test:5433: **1,365 passed, 0 failed, 0 skipped, 0 deselected** in
+294.87 seconds (4 minutes 54 seconds). The exact complete command was:
+
+`python -m pytest -q --junitxml=data/validation/m3_final_backend.xml`
+
+The command used the repository virtual environment and normal tests collection,
+with no exclusions, skip additions or deselections. All seven explicit TEST_*
+connections were parsed and actually authenticated against the same disposable
+endpoint with exact expected session_user/current_user and server/database UTF8.
+Unit/API configuration used SQLite as normal. Deployment MIGRATION_DATABASE_URL
+was unset in the test process; PostgreSQL fixtures installed/restored the verified
+TEST_DATABASE_URL within their own migration scope. No credential file was edited.
+
+An initial complete attempt had 1,363 passes and two configuration-test failures
+because the validation runner globally supplied MIGRATION_DATABASE_URL, masking
+intentional missing-configuration tests. Only that process-environment override
+was corrected; all five configuration tests then passed, and the complete suite
+was rerun from scratch to the final zero-failure result above. No production code
+or test assertion was relaxed for this harness correction.
+
+Focused results: 10 remediation/new E2E cases passed; 10 dedicated 0027 migration
+lifecycle cases passed; five configuration revalidation cases passed. Each had
+0 failed/skipped/deselected. These runs overlap the complete backend collection
+and are not additive. Full-run subsets include 73 worker, 73 maintenance, seven
+final one-step process scenarios and 158 protected-outbox cases. Eleven explicit
+crash-boundary cases, seven lost-acknowledgement cases and seven core process-race
+variants passed. Both admin/owner-contamination cases executed and passed.
+
+Migration checks cover fresh base -> 0027, 0026 -> 0027, valid undisposed-history
+backfill, already-disposed exclusion, contradiction/contamination refusal,
+protected-history downgrade refusal, safe empty downgrade/re-upgrade, exact
+catalog/ACL/function ownership and RLS/FORCE RLS. All 13 accepted 0023–0027
+migration/SQL sources remain unchanged against accepted Git state; source has
+one head, 0027_controlled_internal_outbox, and no 0028.
+
+Final source/transaction review preserves authenticated ServiceIdentity as the
+tenant ceiling and optional GUC as narrowing only; claim commit before fresh
+execution/consumption; fresh reconciliation; bounded separate recovery transactions;
+and no transaction while polling. Business lock order remains Job -> Run -> Invoice
+-> WorkItem -> Employee -> Task -> Action before final outbox fencing. Nonblocking
+transaction advisory locks remain coordination only. AP/delivery budgets, 30/60s
+backoff, delivery-only quarantine, generic/controlled routing and fail-closed
+legacy execution remain unchanged. The only production-code change is the bounded
+diagnostic attribution fix.
+
+[M3 runtime operations](M3_RUNTIME_OPERATIONS.md) documents prerequisites, secure
+configuration categories, both process commands, shutdown/restart/outage handling,
+diagnostic health/snapshots, prohibited operator actions and a post-acceptance
+primary deployment/verification plan. Source inspection establishes that 0027
+requires no database-level CREATE: existing migration public-schema CREATE,
+ap_execution ownership and SET-only execution-owner membership are sufficient.
+The migration's own temporary owner CREATE on ap_execution is revoked within its
+transaction. Primary database CREATE should remain absent; durable public-schema
+USAGE WITH GRANT OPTION remains required. Actual primary prerequisites must be
+reverified read-only after acceptance/authorization; they were not queried here.
+
+Primary remains expected at 0026_controlled_employee_failure_authority; 0027 has
+NOT been deployed. Schema deployment can occur without a real worker LOGIN, but
+primary runtime launch remains deferred until separately authorized restricted
+LOGIN/CONNECT/ServiceIdentity provisioning and startup verification. No primary
+identity was provisioned and no primary worker/maintenance process was run.
+
+AST/syntax checks passed for 168 Python files; worker/maintenance safe import and
+configuration-redaction probes passed; credential scan, source fingerprints and
+git diff checks passed. Primary was never connected to or mutated. The disposable
+test database returned to its normal empty application-schema end state, preserving
+the permanent test roles and all seven TEST_* settings including TEST_ADMIN_DATABASE_URL.
+The exact final-preparation tree remains uncommitted/unstaged for final independent
+acceptance. No commit, push or primary deployment occurred in this task.
+
+M3 Slice 6 / M3 final operational and repository closure (2026-10-24)
+
+Final independent acceptance is **PASS**. M3 Slice 6 is accepted. M3 Durable
+Execution & Controlled Employee Runtime is accepted and **M3 is CLOSED**. There
+are no further acceptance-review gates. The previously pending final-preparation
+status above is historical and has been superseded by this closure.
+
+Before database work, main, HEAD and origin/main were verified at
+bbc0dc1e8a5d3eedc7c19247709564b627ca8170. The three modified tracked and two
+untracked Chunk 4 paths were reviewed as scoped final-M3 changes; none was staged.
+All 13 accepted 0023-0027 migration/SQL sources matched that accepted commit, with
+one source head, 0027_controlled_internal_outbox, and no new migration or role.
+
+Primary target was verified before mutation through
+get_settings().require_migration_database_url(), without printing credentials:
+localhost:5432, database ap_employee, PostgreSQL 17.11, UTF8, authenticated
+session_user/current_user ap_employee_migration, and exactly
+0026_controlled_employee_failure_authority. Database owner remained postgres.
+The accepted 0027 catalog/authority preflight also passed read-only. There were
+zero protected failure observations, dispositions, worker diagnostics, controlled
+execution certificates, Jobs, Runs or ServiceIdentity mappings. Thus there were
+zero valid undisposed DATABASE_OBSERVED backfill candidates and no contradictory
+or unwitnessed protected observation history to migrate. No manual repair occurred.
+
+The repository's Alembic upgrade to head successfully deployed primary from
+0026_controlled_employee_failure_authority to 0027_controlled_internal_outbox using
+ap_employee_migration. The immediate and subsequent revision checks both returned
+exactly 0027. Database CREATE was absent throughout and was never granted or
+restored. Required USAGE ON SCHEMA public WITH GRANT OPTION was preserved.
+Migration-to-execution-owner membership remained ADMIN=false, INHERIT=false,
+SET=true. The migration's temporary execution-owner CREATE on ap_execution was
+revoked within its transaction as designed.
+
+Read-only post-migration catalog/security verification passed: migration-owned
+controlled_outbox, ENABLE/FORCE RLS, all five exact tenant/authority policies,
+tenant-safe foreign keys, singleton source event, NULL-safe checks, due/expiry
+indexes and both enabled producer/immutability triggers. All 31 ap_execution
+functions have the accepted ownership, signatures, volatility, parallel safety,
+trusted search_path and exact ACLs. The original 22 installed function definitions
+were unchanged; all nine new function bodies matched accepted SQL. Exactly 12
+worker entrypoints are exposed; private helpers and PUBLIC EXECUTE remain denied.
+Worker/API direct outbox table/column DML is denied; execution-owner delivery
+updates are limited to the reviewed columns. Every application table remains
+migration-owned.
+
+Historical backfill result: **zero outbox events**, as expected from zero eligible
+sources. No observation, disposition, AP projection or authoritative business
+evidence was fabricated. Read-only counts and row/column fingerprints confirmed
+all preexisting data across 40 application tables was preserved. Database/schema
+ACLs, role attributes and memberships matched the pre-migration snapshot exactly;
+there was no privilege drift. Existing database PUBLIC CONNECT/TEMPORARY grants
+were preserved unchanged. No isolated-test worker LOGIN or test-specific role/
+configuration artifact exists on primary.
+
+Real primary worker LOGIN / ServiceIdentity is still **UNPROVISIONED**. Neither
+python -m app.worker nor python -m app.maintenance was launched against primary.
+Schema deployment intentionally precedes runtime activation. Dedicated restricted
+LOGIN/CONNECT/ServiceIdentity provisioning and startup verification remain later,
+separately authorized operational prerequisites. The isolated test cluster was not
+modified; all seven TEST_* settings, including TEST_ADMIN_DATABASE_URL, remain
+retained for localhost:5433/ap_employee_test.
+
+Complete backend acceptance evidence remains **1,365 passed, 0 failed, 0 skipped,
+0 deselected**. The ignored final JUnit report records all 1,365 cases across 54
+modules, including both admin/owner-contamination cases. PostgreSQL tests were not
+rerun during this deployment/closure task. Final closure checks passed: 168 Python
+files parsed, safe imports, credential/artifact scan, accepted migration/source
+fingerprints and git diff --check. No credentials, environment files, validation
+reports, local PostgreSQL files or M4 code are versioned.
+
+[M3 runtime operations](M3_RUNTIME_OPERATIONS.md) now records deployed source and
+primary revision 0027 with runtime activation still deferred. This entry accompanies
+the single cohesive final M3 closure commit; the closure operation separately
+reports its exact commit/push identity, matching HEAD/origin/main and clean tree.
+The next engineering milestone is **M4**. M4 was not started in this task.

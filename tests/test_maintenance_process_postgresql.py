@@ -300,21 +300,78 @@ finally:m.close()
 
 
 @pytest.mark.parametrize("advisory",[True,False])
-def test_competing_execution_recoverers_singleton(pg,work,monkeypatch,advisory):
+def test_competing_execution_recoverers_singleton(pg,work,monkeypatch,tmp_path,advisory):
     step=_accepted(pg,work);_claim(pg,work,monkeypatch)
     _write(pg,work,"UPDATE background_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=:id",id=step.job.id)
-    code=f"""from app.maintenance import MaintenanceRuntime
+    children=[]
+    try:
+        for index,label in enumerate(("a","a2")):
+            code=f"""from pathlib import Path
+from time import sleep
+from sqlalchemy import text
+from app.maintenance import MaintenanceRuntime
 m=MaintenanceRuntime()
+m.startup()
 if not {advisory!r}:m._responsibility_lock=lambda db,responsibility:True
+with m.sessions() as db:
+    m._prepare(db)
+    pid=db.scalar(text('SELECT pg_backend_pid()'))
+root=Path({str(tmp_path)!r})
+(root/{('ready-'+str(index))!r}).write_text(str(pid))
+(root/{('ready-'+str(index))!r}).replace(root/{str(index)!r})
+while not (root/'go').exists():sleep(.01)
 try:print(m.recover_execution())
 finally:m.close()
 """
-    with ThreadPoolExecutor(2) as pool:
-        futures=[pool.submit(child,pg,code,label) for label in ("a","a2")]
-        results=[f.result(timeout=25) for f in futures]
-    assert all(r.returncode==0 for r in results)
-    assert sum("EXECUTION_RECOVERED" in r.stdout for r in results)==1
+            children.append(subprocess.Popen([sys.executable,"-B","-c",code],env=child_env(pg,label),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True))
+        deadline=monotonic()+10
+        while not all((tmp_path/str(i)).exists() for i in range(2)):
+            assert monotonic()<deadline and all(p.poll() is None for p in children)
+            sleep(.01)
+        assert (tmp_path/'0').read_text()!=(tmp_path/'1').read_text()
+        (tmp_path/'go').write_text('go')
+        results=[p.communicate(timeout=20)[0].strip() for p in children]
+        assert all(p.returncode==0 for p in children)
+        assert results.count('EXECUTION_RECOVERED')==1
+        assert all(r in {'EXECUTION_RECOVERED','EMPTY','BUSY'} for r in results)
+    finally:
+        for p in children:
+            if p.poll() is None:p.kill();p.wait(timeout=5)
     assert counts(pg,work)["controlled_failure_observations"]==counts(pg,work)["controlled_failure_dispositions"]==1
+
+
+def test_recovery_diagnostic_uses_recovered_event_not_another_pending_delivery(pg,work,monkeypatch,caplog):
+    _,first_run,_=calculation_failure(pg,work,monkeypatch)
+    from tests.test_m3_controlled_employee_enqueue_postgresql import work as make_work
+    other=make_work.__wrapped__(pg)
+    _,second_run,_=calculation_failure(pg,other,monkeypatch)
+    first=delivery_claim(pg,monkeypatch)
+    assert first.source_run_id==first_run.run_id
+    # The older single-event helper updates every row in its organization.
+    # Expire only this claimed delivery, leaving the second PENDING row valid.
+    with pg.migration.begin() as c:
+        _tenant(c,work.org)
+        c.execute(text('ALTER TABLE controlled_outbox DISABLE TRIGGER controlled_outbox_immutable'))
+        c.execute(text("UPDATE controlled_outbox SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=:id"),{'id':first.id})
+        c.execute(text('ALTER TABLE controlled_outbox ENABLE TRIGGER controlled_outbox_immutable'))
+    pending=delivery_claim(pg,monkeypatch)
+    assert pending.source_run_id==second_run.run_id and pending.id!=first.id
+    before=complete_snapshot(pg,work)
+    with maintenance(pg,monkeypatch) as m:
+        m._delivery=pending
+        with caplog.at_level('INFO',logger='ap_employee.maintenance'):
+            assert m.recover_delivery()=='DELIVERY_RECOVERED_PENDING'
+        assert m._delivery==pending
+    entries=[json.loads(r.message) for r in caplog.records if r.name=='ap_employee.maintenance']
+    recovered=[e for e in entries if e['event']=='DELIVERY_RECOVERED_PENDING']
+    assert len(recovered)==1
+    assert (recovered[0]['outbox_id'],recovered[0]['job_id'],recovered[0]['run_id'])==(
+        str(first.id),str(first.job_id),str(first.source_run_id))
+    assert recovered[0]['delivery_attempt']==1 and recovered[0]['outbox_id']!=str(pending.id)
+    after=complete_snapshot(pg,work)
+    for table in before:
+        if table!='audit_events':assert after[table]==before[table]
+    assert counts(pg,work)['controlled_failure_dispositions']==0
 
 
 def test_expired_delivery_reclaim_fences_old_owner_and_other_tenant(pg,work,monkeypatch):

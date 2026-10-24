@@ -96,6 +96,8 @@ class WorkerHealth:
 
 
 class ControlledWorker:
+    _application_name_prefix = "ap_employee_worker:"
+
     def __init__(self) -> None:
         self.settings = get_settings()
         raw, self.expected_identity, self.expected_organization = self.settings.require_worker_configuration()
@@ -108,7 +110,7 @@ class ControlledWorker:
             pool_timeout=self.settings.worker_connect_timeout_seconds,
             pool_pre_ping=True, pool_recycle=300, hide_parameters=True,
             connect_args={"connect_timeout": self.settings.worker_connect_timeout_seconds,
-                          "application_name": "ap_employee_worker:" + str(self.instance_id)},
+                          "application_name": self._application_name_prefix + str(self.instance_id)},
         )
         self.sessions = sessionmaker(self.engine, expire_on_commit=False, autoflush=False)
         self.health = WorkerHealth()

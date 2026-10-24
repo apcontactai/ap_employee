@@ -3366,3 +3366,114 @@ permanent test roles and all seven test credentials, including TEST_ADMIN_DATABA
 retained. Source migration head remains 0027_controlled_internal_outbox. Full backend
 validation remains deferred to M3 closure. The next task is M3 Slice 6 Chunk 3 —
 Maintenance Runtime; it has NOT started in this closure task.
+
+M3 Slice 6 Chunk 3 — maintenance runtime (2026-10-24, accepted and CLOSED)
+
+Chunks 1 and 2 remain accepted and CLOSED. Chunk 3 implements the independently
+runnable `python -m app.maintenance` process. Independent Chunk 3 acceptance is
+PASS; Chunk 3 is CLOSED. Chunk 4/final M3 closure has NOT started; M3 remains
+incomplete.
+
+Each maintenance process uses one PostgreSQL worker LOGIN, one ACTIVE
+AP_WORK_ITEM_STEP ServiceIdentity and one organization. It reuses the accepted
+worker's bounded configuration, dedicated READ COMMITTED engine/pool, authenticated
+bootstrap, tenant narrowing and shutdown/cancellation support. Existing WORKER_*
+settings supply polling bounds/jitter, connection/pool timeout, instance UUID and
+shutdown grace; no new credential or privileged role is required. Startup also
+checks the five accepted maintenance/recovery/outbox function contracts. Invalid
+configuration emits only MAINTENANCE_CONFIGURATION_INVALID, without raw inputs,
+tracebacks, DSNs or secrets. A diagnostic application_name prefix is the sole
+shared worker extension; the execution worker's default behavior is unchanged.
+
+A bounded rotating pass performs at most one execution recovery, one expired
+delivery recovery and one outbox delivery. Each protected operation has a fresh
+authenticated Session/transaction and caller-owned commit. Outbox claim commits
+and releases its Session before consumption starts in a separate transaction.
+Consumption reuses the accepted fixed disposition, projection, audit and atomic
+acknowledgement;
+Python does not select RETRY/DEAD_LETTER, AP projection or retry delays. Accepted
+execution recovery creates RECOVERY_OBSERVED evidence and applies its fixed
+policy, including integrity-withheld projection when required. Its existing
+database router preserves generic timeout semantics: generic Jobs are never
+converted into controlled AP failure evidence or controlled outbox work.
+
+Coordination uses nonblocking PostgreSQL transaction-scoped advisory locks, keyed
+by SHA-256 of the authenticated tenant plus a fixed responsibility namespace.
+There is no randomized Python hash, caller-selected key or global tenant lock.
+Each operation holds only its own responsibility lock; commit/rollback/disconnect
+releases it. Locks are not held across claim/consume transactions, responsibilities
+or polling waits. Advisory coordination is an optimization, never authority.
+Accepted row locks, leases and fences remain sufficient with coordination bypassed.
+Business locks retain Job -> Run -> Invoice -> WorkItem -> Employee -> Task ->
+Action ordering before final outbox fencing; claim takes no business locks.
+
+Uncertain claim/consume commits reconcile in a fresh authenticated transaction
+using protected outbox status. Delivered acknowledgement wins; replaced tokens
+cannot consume; an uncommitted claim does not consume budget. Expired claims use
+the accepted database recovery policy: delivery-only three attempts, 30/60-second
+backoff, or reconciliation of an existing disposition/acknowledgement. Quarantine
+preserves source evidence and never creates AP failure/projection/retry authority.
+
+Polling is capped, jittered and shutdown-interruptible, with no open transaction
+while waiting. Responsibilities rotate and have bounded work to prevent starvation.
+Database disconnects close Sessions, back off and revalidate identity/schema before
+resuming. Stop gates prevent new maintenance work after startup/reconnect/preparation.
+Current bounded transactions may finish or be cancelled operationally; crashes leave
+only committed database truth and recoverable leases. No process error manufactures
+AP failure. Health states/counters and structured ID-only logs are diagnostic.
+An explicit read-only tenant snapshot exposes existing queue/outbox/undisposed
+observation counts and ages; it grants no authority and performs no repair.
+
+Validation used all seven verified identities on isolated UTF8 PostgreSQL 17.11,
+ap_employee_test on localhost:5433:
+72 focused maintenance cases passed, 0 failed, 0 skipped, 0 deselected;
+1,162 affected regressions passed, 0 failed, 0 skipped, 0 deselected;
+combined 45-module collection: 1,234 passed, 0 failed, 0 skipped, 0 deselected.
+The standalone focused run overlaps the combined collection and is not additive.
+The affected set includes all 73 accepted worker cases and both admin/owner-
+contamination tests, which executed successfully. Coverage includes real processes,
+real pre-mutation deadlock RETRY and calculation-failure DEAD_LETTER, original worker
+death before maintenance, recovery claimant/observer attribution, advisory ownership,
+races with advisory coordination bypassed, lost commit acknowledgements, stale and
+expired claims, crash/rollback and quarantine boundaries, actual backend termination,
+graceful cancellation, tenant/GUC/savepoint isolation, atomic disposition/ack and
+bounded fairness. Accepted outbox, failure, proof, audit, generic-job, RLS and
+migration regressions remain green. This is not a full backend run; that validation
+remains mandatory for Chunk 4/M3 closure.
+
+Closure static checks passed: 167 Python AST checks, safe imports, credential scan
+and git diff checks. Accepted executable/test source remains unchanged in this
+documentation-only repository closure; PostgreSQL suites were not rerun.
+
+NON-BLOCKING CHUNK 3 FOLLOW-UP — explicit Chunk 4 review/validation considerations:
+
+A. Maintenance recovery diagnostic attribution. recover_delivery() can log IDs
+from self._delivery when the recovered row is not passed explicitly, so a process
+with another pending delivery may attribute the diagnostic entry to that delivery.
+Authoritative database audit/evidence is correct and unaffected.
+
+B. Recovery-race test synchronization. The execution-recovery subprocess race
+launches competitors concurrently without an explicit readiness barrier before
+recovery. A deterministic overlap barrier should be considered in Chunk 4.
+Existing protected-function concurrency evidence remains accepted.
+
+These two findings do not reopen independent Chunk 3 acceptance. Neither was
+remediated in this closure, preserving the exact independently accepted source.
+
+No migration, schema change, new role, external transport or new business scheduling
+was added. All 13 accepted 0023–0027 migration/SQL sources remain unchanged; source
+head remains 0027_controlled_internal_outbox. Primary was never connected to or
+mutated and remains expected at 0026_controlled_employee_failure_authority; 0027
+is still NOT deployed there. No primary worker/maintenance process was provisioned
+or run. No commit or push occurred during implementation; repository closure records
+its final commit/push identity separately. All seven test settings, including the
+required TEST_ADMIN_DATABASE_URL, are retained. The disposable database is left in
+its normal empty application-schema end state with permanent isolated test roles
+preserved.
+
+The remaining M3 work is Slice 6 Chunk 4 — FINAL M3 CLOSURE: full-backend validation
+with zero failures/skips/deselections; final crash/concurrency/E2E acceptance;
+operational/runtime instructions; decisions on the two non-blocking follow-ups;
+the source/primary deployment decision for 0027 and primary deployment verification
+only if authorized; final independent Slice 6/M3 acceptance; and final Git closure.
+Chunk 4 has NOT started in this task. M3 remains open.

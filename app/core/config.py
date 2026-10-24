@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     worker_database_url: SecretStr | None = None
     worker_service_identity_id: UUID | None = None
     worker_organization_id: UUID | None = None
+    worker_poll_base_seconds: float = Field(1.0, ge=0.05, le=30, allow_inf_nan=False)
+    worker_poll_max_seconds: float = Field(10.0, ge=0.05, le=60, allow_inf_nan=False)
+    worker_poll_jitter_fraction: float = Field(0.1, ge=0, le=0.25, allow_inf_nan=False)
+    worker_shutdown_grace_seconds: float = Field(30.0, ge=0.05, le=300, allow_inf_nan=False)
+    worker_connect_timeout_seconds: int = Field(5, ge=1, le=30)
+    worker_instance_id: UUID | None = None
     document_storage_root: Path = Path("data/documents")
     max_document_size_bytes: int = 20 * 1024 * 1024
     gemini_api_key: SecretStr | None = None

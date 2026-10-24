@@ -3236,3 +3236,133 @@ the closure operation reports its final commit/push identity separately.
 All seven isolated TEST_* connection settings, including TEST_ADMIN_DATABASE_URL,
 remain required local M3 security/migration/admin-contamination test infrastructure
 and are retained. No credential or environment file is included in the commit.
+
+M3 Slice 6 Chunk 2 — real controlled worker process (2026-10-24, accepted and CLOSED)
+
+Chunk 1 remains accepted and CLOSED. Chunk 2 implements the independently runnable
+`python -m app.worker` process. Final same-reviewer independent Chunk 2 acceptance
+is PASS; Chunk 2 is CLOSED. M3 is NOT complete. Chunk 3 maintenance/scheduler/outbox
+loops have NOT started.
+
+Each process uses one configured worker LOGIN, one database-authenticated ACTIVE
+AP_WORK_ITEM_STEP ServiceIdentity and one organization. Existing configured UUIDs
+are assertions only. Startup verifies the actual database/session/current role,
+membership and restricted role attributes, qualified ServiceIdentity ID/tenant,
+registered action/job definitions, protected function ownership/ACL/search paths,
+FORCE RLS, lack of worker table/column DML and required 0027 outbox producer.
+Catalog compatibility checks require no Alembic-table grant. Wrong identity,
+tenant restriction, registry or schema fails closed. Trusted transaction search
+paths and qualified identity reads resist temporary-object shadowing. Optional
+tenant GUC narrowing survives bootstrap and reused-Session/savepoint calls.
+
+The dedicated READ COMMITTED engine uses pool_size=1, max_overflow=0, bounded
+connection/pool waits and a diagnostic application_name/UUID. It never uses the
+API pool or migration/admin fallback. One execution is in flight per process.
+Claim uses a fresh short Session and caller-owned COMMIT; execution uses a separate
+fresh Session/transaction through the accepted controlled adapter. No worker helper
+recreates gates, handlers, capabilities, proof checks or business projection.
+Handled ALLOWED/DENIED/STALE results commit unchanged. FAILURE_OBSERVED commits
+protected observation plus Chunk 1 outbox intent; this worker performs no
+disposition. Follow-up intent therefore survives loss of the worker process.
+
+Uncertain claim/execution commit outcomes use a fresh authenticated reconciliation
+transaction and accepted database truth. Committed handled/failure/disposition
+evidence wins over client uncertainty. Uncaptured execution errors do not create
+AP failure facts; unfinished durable claims remain subject to accepted recovery.
+Database outages close broken Sessions, back off and revalidate before resuming.
+Identity changes fail the process. No new Plan/Task/Action is authorized, and a
+clean duplicate check never automatically creates a validation step.
+
+SIGINT/SIGTERM and Windows SIGBREAK stop further claims. Current work may finish
+within the shutdown grace; an active query can then be cancelled operationally.
+Cancellation/forced termination creates no AP cancellation or worker-certified
+technical failure. Transactions/engines close on exit; committed claims remain
+recoverable through existing objective expiry semantics. Two synchronized real
+processes using the same ServiceIdentity rely on database claim/run fencing,
+not process-instance IDs or in-memory locks, for singleton execution.
+
+Non-secret settings bound polling base/max delay and jitter, connection timeout,
+shutdown grace and optional UUID instance ID. Defaults poll at 1–10 seconds with
+up to 10% jitter, connect within 5 seconds and allow 30 seconds for shutdown.
+Process-local STARTING/IDLE/EXECUTING/DATABASE_UNAVAILABLE/STOPPING/FAILED health,
+bounded counters and structured logs are diagnostic only. Logs exclude raw
+exceptions, credentials, SQL parameters and document/financial payloads. No
+persistent heartbeat, external transport, lease sweeper or dispatcher was added.
+
+Initial implementation validation on verified UTF8 PostgreSQL 17.11 ap_employee_test:5433:
+53 focused worker tests passed, 0 failed, 0 skipped, 0 deselected;
+1,089 affected regressions passed, 0 failed, 0 skipped, 0 deselected;
+combined 44-module collection: 1,142 passed, 0 failed, 0 skipped, 0 deselected.
+The separate focused run overlaps the combined collection and is not additive.
+Coverage includes independent child processes without HTTP, startup/role/schema
+denials, real claim/execution/provenance, fresh commit/reconciliation transactions,
+four process-crash boundaries, lost acknowledgements, actual backend termination
+and reconnect, real shutdown cancellation, synchronized competing processes,
+SKIP LOCKED, stale/cross-principal/GUC denials and failure-observation/outbox
+durability. Both admin-contamination cases executed and passed. Accepted Slice 5,
+Chunk 1, session/RLS, audit, generic job and migration regressions remain green.
+This is an affected selection; full backend validation remains for M3 closure.
+
+No migration or role was added. Accepted 0023–0027 migration/SQL sources remain
+unchanged. Primary was not connected to or migrated; its expected accepted revision
+remains 0026_controlled_employee_failure_authority. Migration 0027 is still NOT
+deployed to primary. All seven isolated test credentials remain required and were
+retained. Implementation and remediation were validated before repository closure.
+
+M3 Slice 6 Chunk 2 — independent-review remediation (2026-10-24, accepted)
+
+Initial independent Chunk 2 review returned BLOCKED on exactly three findings:
+AQ1: import-time settings failures could escape the bounded entry-point handler
+and disclose credential-bearing input;
+AQ2: valid DISPOSED reconciliation lacked the worker's incorrectly required job_id;
+AQ3: a stop during startup/reconnect/preparation could still precede a new claim.
+All three implementation remediations are complete. Final same-reviewer independent
+acceptance is PASS. Chunk 2 is CLOSED, Chunk 3 has NOT started, and M3 is incomplete.
+
+Worker service imports that transitively load app.db.session and its eager shared
+settings now occur inside construction, within main's bounded configuration error
+boundary. Immediate worker imports do not instantiate settings. API/runtime
+configuration validation is unchanged. Invalid credential URLs, missing worker
+credentials and malformed numeric settings exit nonzero with only
+WORKER_CONFIGURATION_INVALID, without traceback, raw validation input or secrets.
+Six real module-entry subprocess regressions use synthetic markers and connection
+tripwires, proving those failures do not attempt any database connection.
+
+Reconciliation validates the actual accepted result shape per kind. HANDLED has
+job_id/run_id/gate_decision; LIVE_CLAIM and EXPIRED_CLAIM have job_id/run_id;
+FAILURE_OBSERVED uses the accepted typed observation result; DISPOSED uses the
+protected disposition-row fields, including run_id/organization_id and audit
+references, without inventing a job_id field. IDs are checked against the durable
+pending claim as applicable. Unknown/malformed results fail closed. Database
+fencing/integrity exceptions remain exceptions, not new result kinds. Real RETRY
+and DEAD_LETTER reconciliation regressions verify singleton disposition, unchanged
+projection/audits/outbox state, no re-execution and continued worker operation.
+
+New claims have a stop gate after bootstrap and again immediately after connection
+preparation, before the claim call. A stop during startup, reconnect/revalidation
+or preparation therefore leaves a due Job entirely unclaimed: no attempt, Run or
+claim audit. Existing committed in-flight work retains its accepted grace,
+cancellation, ambiguity and recovery semantics.
+
+Final remediation validation on the independently verified seven test identities,
+all targeting UTF8 PostgreSQL 17.11 ap_employee_test on localhost:5433:
+20 new remediation cases passed, 0 failed, 0 skipped, 0 deselected;
+73 complete focused worker cases passed, 0 failed, 0 skipped, 0 deselected;
+1,089 affected regressions passed, 0 failed, 0 skipped, 0 deselected;
+combined 44-module collection: 1,162 passed, 0 failed, 0 skipped, 0 deselected.
+The remediation and standalone focused runs overlap the combined collection and
+must not be added. Both admin/owner-contamination cases executed and passed.
+Existing shutdown/cancellation, reconnect, tenant/RLS/session, claim/execution,
+failure/outbox, concurrency, generic routing, audit and migration suites remain
+green. Full backend validation remains deferred to M3 closure.
+
+AST/import, credential scan and diff checks passed. All 13 accepted 0023–0027
+migration/SQL sources remain unchanged; no schema/role change was required.
+Primary was never connected to or mutated and remains expected at accepted 0026;
+0027 is still NOT deployed there. No commit or push occurred during implementation
+or remediation; repository closure records the final commit/push identity separately.
+The isolated test database was left in its normal empty disposable state, with
+permanent test roles and all seven test credentials, including TEST_ADMIN_DATABASE_URL,
+retained. Source migration head remains 0027_controlled_internal_outbox. Full backend
+validation remains deferred to M3 closure. The next task is M3 Slice 6 Chunk 3 —
+Maintenance Runtime; it has NOT started in this closure task.

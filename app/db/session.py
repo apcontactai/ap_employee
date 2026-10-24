@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Connection, make_url
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from app.core.config import get_settings
 
@@ -62,13 +62,17 @@ def _verified_worker_assignment(connection: Connection) -> tuple[UUID, UUID]:
 
 @event.listens_for(Session, "after_begin")
 def _restore_validated_tenant_for_new_transaction(
-    session: Session, _transaction: object, connection: Connection,
+    session: Session, transaction: SessionTransaction, connection: Connection,
 ) -> None:
     """Reapply trusted request authority after an in-request commit/rollback.
 
     PostgreSQL's setting remains transaction-local.  Session metadata only
     remembers which already-validated organization a request may re-establish;
     it is never copied to a pooled connection or another Session.
+
+    Only an outer transaction needs SET LOCAL restored. A savepoint inherits
+    its transaction's current restriction, which must not be broadened here.
+    Worker assignment checks still apply to both transaction kinds.
     """
 
     organization_id = session.info.get(_VALIDATED_TENANT_SESSION_KEY)
@@ -79,7 +83,8 @@ def _restore_validated_tenant_for_new_transaction(
                 worker_identity_id, organization_id
             ):
                 raise TenantContextBindingError("Worker assignment changed.")
-        _apply_transaction_tenant(connection, organization_id)
+        if not transaction.nested:
+            _apply_transaction_tenant(connection, organization_id)
 
 
 def establish_validated_tenant_context(

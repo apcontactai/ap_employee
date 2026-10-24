@@ -3144,3 +3144,95 @@ and deployment closure no longer require its temporary local entry once Git
 closure succeeds; it may then be removed manually. Future execution of the two
 owner-contamination tests still requires explicit disposable admin credentials.
 The other six isolated test connection settings remain required test setup.
+
+M3 Slice 6 Chunk 1 — protected internal outbox (2026-10-24, CLOSED)
+
+Slice 6 preflight is accepted. Chunk 1 implements the protected internal
+transactional outbox at source revision 0027_controlled_internal_outbox, descending
+from accepted 0026. Accepted migrations and SQL for 0023–0026 remain unchanged.
+Initial independent Chunk 1 review returned BLOCKED on optional tenant-GUC
+narrowing at the new outbox boundary. The first remediation fixed direct SQL
+and fresh-Session adapter behavior. The same-reviewer recheck confirmed the SQL
+fix but found that a reused Session's savepoint initialization could overwrite
+the restriction before adapter capture. The second remediation passed the final
+same-reviewer independent acceptance: PASS. Chunk 1 is accepted and CLOSED;
+Slice 6 remains open and M3 is NOT complete.
+
+One migration-owned, FORCE-RLS controlled_outbox table stores reference-only
+CONTROLLED_FAILURE_DISPOSITION_REQUIRED v1 intent. An additive observation trigger
+creates it atomically with DATABASE_OBSERVED protected failure observation, audit
+and technical holding-state closure. Migration backfill validates committed,
+undisposed protected observations; already-disposed, handled and diagnostic work
+does not acquire new intent. Contradictory source history aborts upgrade.
+
+Four new worker signatures provide claim, fixed consumption, expired-delivery
+recovery and status queries. Five private invoker helpers remain inaccessible to
+worker/API callers. The existing execution owner runs the bounded public functions;
+workers/API retain tenant-scoped SELECT without outbox DML. Consumption reuses
+accepted database disposition and commits its projection/audits with acknowledgement.
+Business locks precede the outbox row lock. Delivery has a separate three-attempt
+budget with 30/60-second backoff; expiry exhaustion quarantines delivery without
+authorizing AP retry/dead-letter/projection. Existing disposition wins on recovery.
+No arbitrary payload, destination, external transport or new AP intent is exposed.
+
+All four outbox entry points capture the optional caller tenant restriction
+before accepted identity normalization. The Python adapter preserves it across
+worker bootstrap as well. Absent/empty restrictions use the authenticated
+ServiceIdentity tenant ceiling; matching UUIDs are allowed. Different or
+malformed nonempty restrictions raise bounded OUTBOX_TENANT_RESTRICTION before
+work discovery, consumption, recovery or status disclosure. Accepted 0025
+identity semantics, 0023-0026 sources, worker signatures, ACLs and lock order
+remain unchanged. Fifty new real-PostgreSQL cases cover raw SQL and adapter
+boundaries, all five restriction states, aggregate/detail status, unchanged
+business/history/audit/delivery state on denial and subsequent correctly scoped
+success.
+
+The shared Session.after_begin callback now uses SQLAlchemy's documented
+SessionTransaction.nested flag: trusted tenant GUC restoration occurs only for
+new outer transactions. Savepoints preserve the current transaction restriction;
+worker-assignment checks still run for both transaction kinds. No accepted
+identity function or 0027 SQL/migration source changed in this second remediation.
+The exact reviewer counterexample was reproduced before the callback fix.
+Twenty-four added PostgreSQL cases prove reused-Session/savepoint denial for
+all five adapter operations with mismatched and malformed restrictions, unchanged
+delivery/business/history/audit state, correctly scoped same-Session success,
+worker/runtime commit and rollback restoration, and nested matching, empty/reset,
+mismatched and malformed GUC behavior with authenticated identity/RLS preserved.
+All original 50 fresh-Session restriction cases remain in the suite. Repository
+inspection found no application savepoint path that depended on broadening an
+already-present tenant restriction.
+
+Final isolated PostgreSQL validation retained for accepted Chunk 1:
+158 focused outbox tests passed, 0 failed, 0 skipped, 0 deselected;
+931 broader affected regressions passed, 0 failed, 0 skipped, 0 deselected;
+combined relevant collection: 1,089 passed, 0 failed, 0 skipped, 0 deselected.
+The 24 new lifecycle cases also passed first in a separate run; that overlapping
+run is not additive. The affected selection retains the previous 652 cases and
+adds 279 session/authentication/API regressions because the callback is shared.
+These include
+restricted A/A2/B/unmapped identities, forged-GUC/direct-SQL attacks, producer and
+consumer rollback, real preparation-deadlock RETRY, DEAD_LETTER, concurrent claim/
+consumption/recovery, final-fence expiry, migration backfill/refusal/restoration,
+both admin owner-contamination cases, Slice 5 execution/proof/failure regressions,
+generic job lifecycle, tenant RLS, audit, affected M1/M2 migration tests, browser
+session and external identity savepoints, authorization, OIDC and tenant-bound API
+requests. This is an expanded affected selection, not a full-backend closure run.
+Both admin owner-contamination cases executed and passed.
+Full backend validation remains deferred to M3 closure; the historical Slice 5
+1,054-test result is not a new full-suite run. Runtime and migration tests used
+only verified UTF8 PostgreSQL 17.11 ap_employee_test on isolated port 5433.
+
+Primary was not connected to or migrated in this chunk or its repository closure.
+Its expected revision, from accepted deployment status, remains
+0026_controlled_employee_failure_authority on ap_employee, port 5432. Migration
+0027 has NOT been deployed to primary; deployment remains deferred. The Chunk 2
+worker process and Chunk 3 maintenance runtime have NOT started. M3 remains
+incomplete; the next implementation task is Slice 6 Chunk 2 — Worker Process.
+
+Repository closure changes acceptance documentation only; the accepted executable
+implementation, migration and tests remain unchanged, so no PostgreSQL rerun was
+needed. This entry accompanies the single cohesive Chunk 1 completion commit;
+the closure operation reports its final commit/push identity separately.
+All seven isolated TEST_* connection settings, including TEST_ADMIN_DATABASE_URL,
+remain required local M3 security/migration/admin-contamination test infrastructure
+and are retained. No credential or environment file is included in the commit.

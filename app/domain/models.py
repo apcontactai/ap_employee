@@ -2642,3 +2642,4 @@ class BackgroundJobRun(Base):
 # Register the protected table with the same metadata used by migrations/tests.
 from app.domain.controlled_execution import ControlledStepExecution  # noqa: E402,F401
 from app.domain import controlled_failure  # noqa: E402,F401
+from app.domain import controlled_outbox  # noqa: E402,F401

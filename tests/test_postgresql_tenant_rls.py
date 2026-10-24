@@ -77,6 +77,7 @@ from app.services.vendor import create_vendor
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 PROTECTED_TABLES = {
+    "controlled_outbox",
     "controlled_failure_observations", "controlled_failure_dispositions", "controlled_worker_reports",
     "controlled_step_executions",
     "vendors",
@@ -271,7 +272,10 @@ def test_live_role_is_not_superuser_or_bypassrls(postgresql_engine, pg_tenants):
                 "AND qual IS NOT NULL AND with_check IS NOT NULL"
             )
         )
-        assert policy_count == len(PROTECTED_TABLES - {"service_identities", "controlled_step_executions"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        assert policy_count == len(PROTECTED_TABLES - {"service_identities", "controlled_step_executions", "controlled_outbox"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        assert set(connection.scalars(text("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='controlled_outbox'"))) == {
+            "outbox_read", "outbox_worker_ceiling", "outbox_owner_authority", "outbox_owner_ceiling_authority", "outbox_migration_maintenance",
+        }
         for table in FAILURE_HISTORY_TABLES:
             assert set(connection.scalars(text("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename=:table"), {"table": table})) == {
                 "failure_history_read", "failure_worker_ceiling", "failure_owner_authority", "failure_owner_ceiling_authority",

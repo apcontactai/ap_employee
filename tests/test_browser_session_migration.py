@@ -63,7 +63,7 @@ def test_browser_session_migration_is_narrow_preserves_users_and_matches_orm():
 
 def test_postgresql_offline_browser_session_sql_and_single_head(monkeypatch):
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0026_controlled_employee_failure_authority"]
+    assert script.get_heads() == ["0027_controlled_internal_outbox"]
     assert script.get_revision("0010_browser_sessions").down_revision == "0009_rbac_foundation"
 
     monkeypatch.setenv(

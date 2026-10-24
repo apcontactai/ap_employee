@@ -244,7 +244,7 @@ def test_registry_is_closed_immutable_and_has_typed_shapes():
 def test_exact_migration_delta_and_roundtrip_with_history(pg, work):
     migration = ScriptDirectory.from_config(pg.config).get_revision(HEAD).module
     assert migration.down_revision == PREVIOUS
-    assert ScriptDirectory.from_config(pg.config).get_heads() == ["0026_controlled_employee_failure_authority"]
+    assert ScriptDirectory.from_config(pg.config).get_heads() == ["0027_controlled_internal_outbox"]
     _assign(pg, work)
     with _api(pg, work) as db:
         step = _enqueue(db, work)

@@ -98,7 +98,7 @@ def test_migration_seeds_only_catalog_preserves_records_and_matches_orm():
 
 def test_postgresql_offline_rbac_sql_and_single_head(monkeypatch):
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0026_controlled_employee_failure_authority"]
+    assert script.get_heads() == ["0027_controlled_internal_outbox"]
     assert script.get_revision("0009_rbac_foundation").down_revision == "0008_identity_membership"
     monkeypatch.setenv(
         "MIGRATION_DATABASE_URL", "postgresql+psycopg://localhost/never_connect"

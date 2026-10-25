@@ -87,6 +87,17 @@ class LocalFilesystemDocumentStorage:
             raise DocumentIntegrityError("Stored document hash does not match evidence metadata.")
         return content
 
+    def inspect(self, storage_reference: str) -> StoredDocument:
+        digest = sha256()
+        size = 0
+        with self.open_document(storage_reference) as source:
+            while chunk := source.read(64 * 1024):
+                size += len(chunk)
+                if size > self.max_size_bytes:
+                    raise DocumentTooLargeError("Stored object exceeds the configured limit")
+                digest.update(chunk)
+        return StoredDocument(storage_reference, size, digest.hexdigest())
+
     def _path_for_reference(self, storage_reference: str) -> Path:
         target = (self.root / storage_reference).resolve()
         try:

@@ -200,7 +200,7 @@ def migrated_database() -> tuple[Engine, LegacyData]:
 
 def test_source_chain_has_one_new_head():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0027_controlled_internal_outbox"]
+    assert script.get_heads() == ["0028_canonical_quarantined_intake"]
     assert (
         script.get_revision("0014_m2_invoice_versions").down_revision
         == "0013_postgresql_tenant_rls"

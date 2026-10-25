@@ -132,7 +132,7 @@ def test_local_storage_cleans_partial_oversize_object(tmp_path):
     assert list(tmp_path.rglob("*.*")) == []
 
 
-def test_manual_upload_creates_truthful_document_link_and_preserves_authority(
+def test_legacy_attachment_history_preserves_truth_and_authority(
     api_context,
     seeded_tenant,
     grant_permissions,
@@ -146,18 +146,13 @@ def test_manual_upload_creates_truthful_document_link_and_preserves_authority(
     invoice_id = _create_invoice(api_context, seeded_tenant)
     content = b"same evidence bytes"
 
-    responses = [
-        api_context.client.post(
-            f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
-            f"/invoices/{invoice_id}/documents",
-            headers=seeded_tenant.headers_for_one(),
-            files={"file": (name, content, "application/pdf")},
-        )
-        for name in ("first.pdf", "replacement.pdf")
-    ]
-    assert [response.status_code for response in responses] == [201, 201]
-    assert all("storage_reference" not in response.json() for response in responses)
-    assert all(response.json()["invoice_id"] == str(invoice_id) for response in responses)
+    # Historical M2 evidence remains readable. New HTTP uploads are now routed
+    # to quarantined intake; use the legacy service only to seed this history.
+    with api_context.session_factory() as db:
+        for name in ("first.pdf", "replacement.pdf"):
+            attach_document(db, storage=LocalFilesystemDocumentStorage(api_context.storage_root, 1024*1024),
+                organization_id=seeded_tenant.organization_one_id, actor_user_id=seeded_tenant.user_one_id,
+                invoice_id=invoice_id, original_filename=name, content_type="application/pdf", source=BytesIO(content))
 
     with api_context.session_factory() as db:
         documents = list(
@@ -400,8 +395,12 @@ def test_upload_requires_explicit_scope_for_nonnull_legal_entity(
         headers=seeded_tenant.headers_for_one(),
         files={"file": ("allowed.pdf", b"allowed", "application/pdf")},
     )
-    assert allowed.status_code == 201
-    document_id = allowed.json()["id"]
+    assert allowed.status_code == 410
+    with api_context.session_factory() as db:
+        historical = attach_document(db, storage=LocalFilesystemDocumentStorage(api_context.storage_root,1024*1024),
+            organization_id=seeded_tenant.organization_one_id, actor_user_id=seeded_tenant.user_one_id,
+            invoice_id=invoice_id, original_filename="allowed.pdf", content_type="application/pdf", source=BytesIO(b"allowed"))
+        document_id = str(historical.id)
     allowed_extract = api_context.client.post(
         f"/api/v1/organizations/{seeded_tenant.organization_one_id}"
         f"/invoices/{invoice_id}/documents/{document_id}/extract",

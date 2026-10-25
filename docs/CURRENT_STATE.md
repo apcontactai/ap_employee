@@ -1,17 +1,19 @@
 AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
-Snapshot date: 2026-10-24
+Snapshot date: 2026-10-25
 Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
-Latest milestone status (2026-10-24): **M3 CLOSED**. Final independent M3 Slice 6 /
-M3 acceptance is PASS. Source and verified primary are both at
-0027_controlled_internal_outbox. Primary worker LOGIN / ServiceIdentity remains
-UNPROVISIONED; worker and maintenance processes have NOT been launched on primary.
-Runtime activation requires a separate authorized operational step. The next
-engineering milestone is M4; no M4 implementation is included in this closure.
+Latest milestone status (2026-10-25): **M3 CLOSED; M4 is the current milestone**.
+**M4 Slice 1 ACCEPTED / CLOSED** following independent acceptance PASS. Source head
+is 0028_canonical_quarantined_intake; primary remains at its accepted deployed
+revision 0027_controlled_internal_outbox. Migration 0028 is NOT deployed to primary.
+Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; worker and maintenance
+processes have NOT been launched on primary. Runtime activation requires a separate
+authorized operational step. M4 remains INCOMPLETE. Next: M4 Slice 2 — Secure Storage,
+Scanning and Retrieval; Slice 2 implementation has not started.
 Historical entries below retain the status at the time they were recorded; the
 final operational/repository closure entry records the current state.
 
@@ -3662,3 +3664,252 @@ primary revision 0027 with runtime activation still deferred. This entry accompa
 the single cohesive final M3 closure commit; the closure operation separately
 reports its exact commit/push identity, matching HEAD/origin/main and clean tree.
 The next engineering milestone is **M4**. M4 was not started in this task.
+
+M4 Slice 1 — canonical quarantined intake and exact-document identity
+(2026-10-25, implementation complete; independent acceptance pending)
+
+M3 remains accepted and CLOSED. M4 preflight passed with no Astra architecture
+blocker. Slice 1 is implemented at the new additive source head
+`0028_canonical_quarantined_intake`, descending from accepted 0027. The 13 accepted
+0023–0027 migration/SQL sources remain unchanged against final M3 commit
+7554a419f923def8e43c569dd3c31e3198bcfd9d, accounting for Git checkout line endings.
+
+Four migration-owned tables separate immutable human submission/request identity,
+ordered attachment occurrences, fenced staging writes, and tenant-local exact
+content arbitration. Existing Document remains the canonical immutable evidence
+identity; DocumentLink remains the invoice evidence relationship. No competing
+document model, historical hash backfill, security release or invoice authority
+is introduced. Submission status is derived from persisted attachment/write truth:
+INCOMPLETE, QUARANTINED or REVIEW_REQUIRED.
+
+Transport replay is unique by organization, authenticated user, channel and
+idempotency key. A canonical ordered manifest includes server-computed hashes,
+lengths and safe metadata; different input under the same key conflicts. Exact
+content identity is tenant + SHA-256 + verified length. Same-tenant uploads share
+one canonical Document while preserving each legitimate occurrence. Different
+tenants remain independent and status does not expose hashes or storage keys.
+Unique, actually verified, unlinked historical evidence may be reused without
+rewriting it; ambiguous or already invoice-linked historical evidence requires
+review. NULL legacy hashes are never certified or guessed.
+
+The orchestrator releases authentication reads before byte I/O, validates/spools
+bounded input, commits receipt/attachment reservation, commits an exclusive
+five-minute staging lease, writes/verifies bytes, then finalizes in a short fenced
+transaction with audit. A failed or uncertain COMMIT never triggers blind object
+deletion. Fresh authenticated reads reconcile committed truth; incomplete writes
+remain durably tracked. Explicit bounded reconcile_intake handles expired writers,
+missing/failed writes and duplicate-losing staging objects. It fences database
+finalization, not physical storage publication. Retired CLEANED attempts remain
+durably watchable and cleanup proves absence of a retained Document reference;
+canonical evidence is never deleted. The AL1 remediation below corrects the
+initial terminal-CLEANED assumption. No maintenance loop was added.
+
+Finalization locks attachment -> staging write -> tenant/digest advisory lock;
+document identity and invoice-link guards share a document advisory lock. Cleanup
+uses the same attachment -> staging order. Real independent-connection tests cover
+transport/content races, duplicate cleaners, cleanup versus finalization, and both
+orders of quarantine identity versus legacy linking, including observed PostgreSQL
+lock waiters. Lease expiry at the final live-time fence rolls back all finalization.
+
+POST /api/v1/organizations/{organization_id}/intake-submissions supports human
+WEB/API-style multi-file intake with Idempotency-Key. GET on its submission UUID
+returns tenant-authorized attachment, finalization, staging and quarantine status.
+The service has no browser dependency; dedicated machine authentication is deferred.
+Limits are at most 10 files, 20 MiB per file and 50 MiB of content per submission,
+with a 51 MiB streaming multipart-body ceiling. The initial PDF/PNG/JPEG marker
+checks were rejected under AL2 and replaced with resource-bounded structural
+parsing/decoding, retaining MIME/extension checks. This is not malware
+certification. Filenames are bounded normalized display metadata, never storage
+keys. The local adapter remains development/test-only and adds bounded streaming
+stored-byte inspection; production object storage is not claimed complete.
+
+New content remains UNASSESSED/QUARANTINED, cannot acquire a new DocumentLink, and
+creates no Invoice, AP WorkItem, Job, scan, classification or extraction work.
+The old invoice-bound HTTP upload is explicitly deprecated and returns 410 after
+existing authority/resource checks. Historical reads/extraction remain available;
+M2 history tests seed historical attachments separately rather than using that
+retired HTTP write path. All new ingestion uses the canonical service.
+
+New tables have ENABLE/FORCE RLS, tenant-safe relationships, immutable identity
+guards and narrow runtime column grants. Workers have no new table access or
+entrypoints; no privileged role or SECURITY DEFINER function was added. The
+invoker trigger has fixed trusted search_path, PUBLIC EXECUTE revoked, VOLATILE /
+PARALLEL UNSAFE properties. Existing ap_execution function bodies/ACLs are preserved.
+
+Initial pre-review focused validation: **89 passed, 0 failed, 0 skipped, 0 deselected**
+across the two initial intake modules. Initial affected validation: **1,161 passed, 0 failed,
+0 skipped, 0 deselected** across 44 modules, including both admin-contamination
+cases. These are focused/affected results, not a full-backend closure run; earlier
+overlapping runs are not additive. Migration coverage includes fresh base -> 0028,
+0027 -> 0028, legacy preservation, empty downgrade/re-upgrade, atomic refusal to
+downgrade protected intake evidence, ownership, grants and RLS. Exact source-head
+and protected-table assertions were extended, not weakened.
+
+All PostgreSQL mutations used the independently verified isolated
+ap_employee_test:5433 PostgreSQL 17.11 UTF8 environment. All seven test settings,
+including TEST_ADMIN_DATABASE_URL, remain retained. Primary was not connected to
+or modified; its accepted deployment state remains 0027. Migration 0028 is NOT
+deployed to primary. Static/import, credential/artifact, accepted-source fingerprint
+and diff checks passed. No commit or push occurred.
+
+Slice 1 independent review remains pending; it is not accepted or CLOSED.
+Slices 2–6 have not started. M4 remains incomplete.
+
+M4 Slice 1 — independent-review AL1/AL2 remediation (2026-10-25)
+
+Independent acceptance was BLOCKED on exactly AL1 (late writer after cleanup)
+and AL2 (marker-only malformed files accepted). The other reviewed Slice 1 areas
+remain preserved. Both fixes are implemented in the same unaccepted, undeployed
+0028 tree; SAME independent Astra reviewer recheck remains pending.
+
+AL1: database fencing never implied a physical storage publication fence.
+CLEANED now records a point-in-time absence check, not a terminal promise that
+bytes cannot reappear. The existing staging table gains cleanup_checked_at and
+an indexed oldest-check/creation-time ordering. Bounded reconciliation includes
+CLEANED indefinitely, rotates across attempts without fresh arrivals monopolizing
+the scan, and acquires the existing attachment -> upload locks. A late physical
+object transitions CLEANED -> ORPHAN with controlled LATE_WRITE reason, then may
+be safely cleaned again. Failure recording also requests cleanup when a late
+object is present. If the writer crashes before failure recording, the persisted
+CLEANED watch still discovers the object. Empty watches update their check time
+without additional audit. Publication authority and leases are not reopened: canonical REFERENCED
+objects remain excluded, closed attempts cannot regain leases, and every retry
+uses a new exclusive server-owned key.
+
+Deterministic real-PostgreSQL tests pin independent backend connections, pause
+immediately before physical publication, commit and independently verify cleanup,
+then release the stale writer. Both normal failure-recording and crash-before-
+recording variants leave no canonical/attachment publication and are subsequently
+cleaned. Additional checks cover fair bounded watches, no empty-poll audit, unique
+attempt keys, no lease resurrection, and preservation of a successful retry's
+canonical object. The same-key and same-byte races now synchronize immediately
+before unique-index or digest-lock arbitration, verify distinct backend PIDs, and
+observe real PostgreSQL lock contention before releasing the winning transaction.
+
+Initial AL2 remediation: declared dependencies pypdf>=6.21.2,<7 and Pillow>=13,<14 replace marker-only
+acceptance. Tested versions are pypdf 6.21.2 / Pillow 13.0.0. PDF validation uses
+strict parsing, catalog/page-tree/count checks, bounded page/stream/token work and
+content-stream parsing. PNG/JPEG verification is followed by actual frame decode;
+JPEG additionally requires entropy-coded scan data because libjpeg can conceal
+an empty scan by filling pixels. Genuine one-page PDF, PNG and JPEG fixtures
+replace the earlier pseudo-valid fixtures. Malformed/truncated files, bad xref/
+trailer/page structure, missing image data, invalid PNG CRC/chunks, unsupported
+formats and MIME/extension mismatches are rejected by that initial test selection.
+The same-reviewer recheck subsequently found that partial PDF EOF markers and
+nonempty but incomplete JPEG entropy scans could still be accepted through parser
+recovery. The further AL2 correction below supersedes that completeness claim.
+
+Parsers run in a fixed isolated Python subprocess with no application credentials,
+no shell, no parser output/exception text, a five-second wall limit, four-second
+CPU limit and 256 MiB process-memory cap. Windows Job Object limits are exercised
+on this host, including a real over-limit allocation test. Linux rlimits are also
+implemented but not exercised on this Windows host; unsupported/resource-guard
+failure is fail-closed, never an unbounded fallback. Images are limited to 25M
+pixels / 20,000 per dimension and one frame; PDFs to 200 pages with additional
+object/tree/stream limits. Temporary files are private and removed. Structural
+validity still grants no security release; all content remains quarantined.
+
+Remediation focused validation: **123 passed, 0 failed, 0 skipped, 0 deselected**
+across three Slice 1 modules. Affected regression rerun: **1,161 passed, 0 failed,
+0 skipped, 0 deselected** across 44 modules, including both admin-contamination
+cases. All 177 Python files parse, safe imports prohibit DB connections, dependency
+checks and credential/artifact scans pass, and git diff --check is clean.
+These are not full-backend closure results, and overlapping earlier runs are not
+additive. Source head remains 0028, accepted 0023–0027 sources remain unchanged,
+primary remains expected at 0027 and was not connected to, and 0028 remains
+undeployed. No new role, provider infrastructure, scanner, processing, commit or
+push was introduced. Slice 1 remains unaccepted; Slices 2–6 have not started and
+M4 remains incomplete.
+
+M4 Slice 1 — same-reviewer PDF/JPEG AL2 follow-up (2026-10-25)
+
+The same reviewer CLOSED AL1 and the concurrency synchronization finding. Those
+implementations remain unchanged. Slice 1 acceptance remains pending only on AL2:
+pypdf strict mode recovered partial EOF markers, while Pillow/libjpeg concealed
+nonempty but incomplete JPEG entropy scans. The bounded follow-up is implemented;
+the SAME independent Astra reviewer must recheck it before acceptance.
+
+PDF validation now requires a complete final startxref/numeric-offset/%%EOF
+trailer within the bounded final 1 KiB, a positive pointer preceding that trailer,
+and only PDF whitespace after the complete marker. It does not require a final
+newline or byte-exact ending; arbitrary appended non-whitespace is outside this
+intake contract. Existing strict xref/catalog/page-tree/content validation and
+resource limits remain in force. The genuine fixture without its final newline
+passes; partial EOF cuts of 2, 3 and 5 bytes, missing EOF, invalid startxref and
+appended junk fail. Genuine one-page/multipage PDFs and trailing whitespace pass.
+
+JPEG validation replaces the nonempty-scan heuristic with simplejpeg strict
+header and full-frame decoding, which rejects libjpeg's recoverable corruption
+instead of accepting concealed pixels. Header dimensions must agree with Pillow
+before allocation; decoded dimensions must agree afterward. No downscaling or
+cropping is requested. Pillow verification/full loading and explicit
+LOAD_TRUNCATED_IMAGES=False remain. PNG decisions are unchanged. Tests cover
+single-zero, stuffed-byte, short arbitrary and truncated scans retaining EOI,
+as well as genuine baseline/progressive RGB, grayscale and CMYK images with
+different subsampling and nonuniform, non-MCU-aligned frames. Parent-process
+permissive Pillow settings cannot change the isolated decision.
+
+New bounded dependencies are simplejpeg>=1.9,<1.10 and numpy>=2.1,<3; tested
+versions are simplejpeg 1.9.0 (bundled libjpeg-turbo 3.1.2) and NumPy 2.5.4.
+Official PyPI wheel SHA256 values were verified; dependency consistency and
+published advisory metadata were checked. This adds a focused in-process JPEG
+binding inside the existing validator child, not an external decoder executable,
+shell, system toolchain or production storage dependency. The sanitized child
+environment fixes BLAS/OMP threads to one so NumPy does not create a host-sized
+thread pool. The five-second wall, four-second CPU and 256 MiB memory limits are
+unchanged, as are byte/page/object/stream/pixel limits and discarded parser output.
+Missing parser dependencies fail closed. Structural validity still leaves content
+UNASSESSED/QUARANTINED and grants no scanning, release or processing authority.
+
+Final validation: parser module **56 passed, 0 failed, 0 skipped, 0 deselected**;
+complete three-module Slice 1 focused collection **150 passed, 0 failed,
+0 skipped, 0 deselected**; existing 44-module affected collection **1,161 passed,
+0 failed, 0 skipped, 0 deselected**, including both admin-contamination cases.
+The parser run is included in the focused collection and is not additive. These
+are focused/affected results, not a full-backend closure run. All 177 Python files
+parse; safe imports prohibit DB connections; dependency checks, versionable
+credential/artifact scans and git diff --check pass. Existing framework/Alembic
+deprecation warnings remain. Windows limits are exercised; the existing Linux
+limit path remains unexercised on this Windows host.
+
+All seven test identities were reverified against isolated ap_employee_test:5433,
+PostgreSQL 17.11, UTF8 before mutation. The disposable schema is empty afterward.
+No schema/migration/role changes were needed: 0028 remains the single source head,
+and all 13 accepted 0023–0027 migration/SQL files remain unchanged. Primary was
+not connected to or modified, remains expected at 0027, and 0028 is undeployed.
+Slice 1 is not accepted or CLOSED; Slices 2–6 have not started; M4 is incomplete.
+No commit or push occurred.
+
+M4 Slice 1 — final independent acceptance and repository closure (2026-10-25)
+
+**Independent acceptance: PASS. M4 Slice 1 ACCEPTED / CLOSED.** The same reviewer
+closed AL1 late-publication/orphan reconciliation, AL2 PDF/JPEG structural recovery,
+and transport/content race synchronization. No blocking findings remain. This
+closure changes documentation only; accepted executable, migration, dependency and
+test sources are preserved byte-for-byte and included in one Slice 1 commit.
+
+Accepted scope comprises canonical durable intake submissions; ordered attachment
+occurrences/provenance; tenant-local transport idempotency and exact-byte Document
+identity; staged storage/database finalization and late-publication reconciliation;
+default quarantine; bounded structural PDF/PNG/JPEG validation and web intake;
+reusable canonical intake service; authorized status; tenant-safe RLS/ACLs; and
+additive migration 0028. Intake creates no liability and permits no processing
+before security release.
+
+Final retained evidence: **150 focused passed, 0 failed, 0 skipped, 0 deselected**;
+**56 parser tests independently rerun/passed during acceptance**; **1,161 affected
+passed, 0 failed, 0 skipped, 0 deselected**, including both admin-contamination cases.
+These overlapping validation runs are not additive and are not a full-backend
+closure suite. PostgreSQL suites are not rerun for this documentation-only closure.
+All 13 accepted 0023–0027 migration/SQL fingerprints remain unchanged; 0028 is the
+single source head. Closure static/import/dependency, credential/artifact and Git
+diff checks pass. Linux runtime resource-limit enforcement remains unexecuted on
+this Windows host and is a non-blocking operational follow-up.
+
+Primary remains deployed at 0027; 0028 deployment is deferred. Neither primary nor
+test PostgreSQL is connected to or modified during repository closure. The isolated
+test infrastructure/settings remain intact. Production object storage is NOT yet
+accepted; scanner/security release is NOT implemented. Slice 3 classification/
+extraction has not started; email/machine integration remain later work. Slices 2–6
+have not started. **M4 remains INCOMPLETE.** Next: **M4 Slice 2 — Secure Storage,
+Scanning and Retrieval**; it is not implemented in this closure.

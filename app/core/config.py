@@ -56,7 +56,9 @@ class Settings(BaseSettings):
     worker_connect_timeout_seconds: int = Field(5, ge=1, le=30)
     worker_instance_id: UUID | None = None
     document_storage_root: Path = Path("data/documents")
-    max_document_size_bytes: int = 20 * 1024 * 1024
+    max_document_size_bytes: int = Field(20 * 1024 * 1024, ge=1, le=20 * 1024 * 1024)
+    intake_max_files: int = Field(10, ge=1, le=10)
+    intake_max_total_bytes: int = Field(50 * 1024 * 1024, ge=1, le=50 * 1024 * 1024)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 

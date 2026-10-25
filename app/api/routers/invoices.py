@@ -242,6 +242,7 @@ def list_invoices_endpoint(
     "/{invoice_id}/documents",
     response_model=InvoiceDocumentRead,
     status_code=status.HTTP_201_CREATED,
+    deprecated=True,
 )
 def attach_document_endpoint(
     organization_id: UUID,
@@ -254,16 +255,16 @@ def attach_document_endpoint(
     ),
 ) -> InvoiceDocumentRead:
     try:
-        return attach_document(
+        # New writes use document-first quarantined intake. Historical links,
+        # reads and M2 evidence services remain available; do not attach an
+        # unscanned M4 document to an executable invoice.
+        authorize_invoice_evidence_access(
             db,
-            storage=storage,
             organization_id=organization_id,
             actor_user_id=tenant.user_id,
             invoice_id=invoice_id,
-            original_filename=file.filename or "document",
-            content_type=file.content_type,
-            source=file.file,
         )
+        raise HTTPException(410, "Use authenticated intake-submissions; new documents remain quarantined.")
     except AuthorizationDeniedError as error:
         db.rollback()
         raise HTTPException(

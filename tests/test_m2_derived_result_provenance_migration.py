@@ -61,7 +61,7 @@ def _clear_tenant(connection) -> None:
 
 def test_source_head_and_orm_contract():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0027_controlled_internal_outbox"]
+    assert script.get_heads() == ["0028_canonical_quarantined_intake"]
     assert script.get_revision(HEAD).down_revision == PREVIOUS
     for table_name in ("invoice_validations", "invoice_reconciliations"):
         table = Base.metadata.tables[table_name]

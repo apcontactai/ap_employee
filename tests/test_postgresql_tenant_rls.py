@@ -77,6 +77,7 @@ from app.services.vendor import create_vendor
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 PROTECTED_TABLES = {
+    "intake_submissions", "intake_attachments", "intake_stored_objects", "document_content_identities",
     "controlled_outbox",
     "controlled_failure_observations", "controlled_failure_dispositions", "controlled_worker_reports",
     "controlled_step_executions",

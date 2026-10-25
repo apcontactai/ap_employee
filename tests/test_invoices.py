@@ -1,4 +1,5 @@
 from decimal import Decimal
+from io import BytesIO
 from uuid import UUID
 
 import pytest
@@ -15,6 +16,9 @@ from app.domain.models import (
 )
 from app.services.errors import InvalidInvoiceStatusTransition
 from app.services.invoice import create_invoice as create_invoice_service
+from app.services.invoice import attach_document
+from app.schemas.invoice import InvoiceDocumentRead
+from app.storage.local import LocalFilesystemDocumentStorage
 from app.services.invoice_status import transition_invoice_status
 from tests.conftest import ApiTestContext, SeededTenant
 
@@ -339,8 +343,13 @@ def test_document_attachment_metadata_and_organization_isolation(
         headers=seeded_tenant.headers_for_one(),
         files={"file": ("supplier-invoice.pdf", b"%PDF-test-content", "application/pdf")},
     )
-    assert attached.status_code == 201, attached.json()
-    document = attached.json()
+    assert attached.status_code == 410, attached.json()
+    with api_context.session_factory() as db:
+        historical = attach_document(db, storage=LocalFilesystemDocumentStorage(api_context.storage_root,1024*1024),
+            organization_id=seeded_tenant.organization_one_id, actor_user_id=seeded_tenant.user_one_id,
+            invoice_id=invoice_id, original_filename="supplier-invoice.pdf", content_type="application/pdf",
+            source=BytesIO(b"%PDF-test-content"))
+        document = InvoiceDocumentRead.model_validate(historical,from_attributes=True).model_dump(mode="json")
     assert document["original_filename"] == "supplier-invoice.pdf"
     assert document["size_bytes"] == len(b"%PDF-test-content")
     assert "storage_reference" not in document

@@ -24,10 +24,13 @@ class DocumentStorage(Protocol):
     ) -> StoredDocument: ...
 
     def delete(self, storage_reference: str) -> None:
-        """Remove only a document written by a failed attachment operation."""
+        """Idempotent failed/staging cleanup after proof of no retained reference."""
 
     def open_document(self, storage_reference: str) -> BinaryIO:
         """Retrieve the document content only through the storage abstraction."""
+
+    def inspect(self, storage_reference: str) -> StoredDocument:
+        """Stream and hash actual stored bytes; no caller metadata is trusted."""
 
     def read_verified(
         self,

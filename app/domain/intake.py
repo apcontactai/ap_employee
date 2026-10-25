@@ -92,6 +92,7 @@ class DocumentContentIdentity(Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "content_sha256", "size_bytes", name="uq_document_exact_content"),
         UniqueConstraint("document_id", "organization_id", name="uq_content_document"),
+        UniqueConstraint("document_id", "organization_id", "content_sha256", "size_bytes", name="uq_content_scan_source"),
         ForeignKeyConstraint(["document_id", "organization_id"], ["documents.id", "documents.organization_id"], ondelete="RESTRICT"),
         CheckConstraint("size_bytes BETWEEN 1 AND 20971520 AND length(content_sha256)=64", name="ck_content_identity"),
     )

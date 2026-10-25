@@ -77,6 +77,7 @@ from app.services.vendor import create_vendor
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 PROTECTED_TABLES = {
+    "document_scan_requests", "document_security_assessments", "document_security_state",
     "intake_submissions", "intake_attachments", "intake_stored_objects", "document_content_identities",
     "controlled_outbox",
     "controlled_failure_observations", "controlled_failure_dispositions", "controlled_worker_reports",
@@ -273,7 +274,8 @@ def test_live_role_is_not_superuser_or_bypassrls(postgresql_engine, pg_tenants):
                 "AND qual IS NOT NULL AND with_check IS NOT NULL"
             )
         )
-        assert policy_count == len(PROTECTED_TABLES - {"service_identities", "controlled_step_executions", "controlled_outbox"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        assert policy_count == len(PROTECTED_TABLES - {"service_identities", "controlled_step_executions", "controlled_outbox", "document_scan_requests", "document_security_assessments", "document_security_state"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        assert connection.scalar(text("SELECT count(*) FROM pg_policies WHERE tablename IN ('document_scan_requests','document_security_assessments','document_security_state')")) == 18
         assert set(connection.scalars(text("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='controlled_outbox'"))) == {
             "outbox_read", "outbox_worker_ceiling", "outbox_owner_authority", "outbox_owner_ceiling_authority", "outbox_migration_maintenance",
         }

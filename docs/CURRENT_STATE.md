@@ -7,13 +7,15 @@ Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
 Latest milestone status (2026-10-25): **M3 CLOSED; M4 is the current milestone**.
-**M4 Slice 1 ACCEPTED / CLOSED** following independent acceptance PASS. Source head
-is 0028_canonical_quarantined_intake; primary remains at its accepted deployed
-revision 0027_controlled_internal_outbox. Migration 0028 is NOT deployed to primary.
-Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; worker and maintenance
-processes have NOT been launched on primary. Runtime activation requires a separate
-authorized operational step. M4 remains INCOMPLETE. Next: M4 Slice 2 — Secure Storage,
-Scanning and Retrieval; Slice 2 implementation has not started.
+**M4 Slice 1 CLOSED. M4 Slice 2 ACCEPTED / CLOSED; independent acceptance PASS,
+F1 CLOSED.** Source head is 0029_document_security. Primary remains expected at its
+accepted deployed revision 0027_controlled_internal_outbox; neither 0028 nor 0029
+has been deployed. Primary was not connected to during Slice 2 implementation.
+Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; worker, maintenance
+and scanning processes have NOT been launched on primary. Runtime activation
+requires a separate authorized operational step. M4 remains INCOMPLETE. Slice 3
+classification/extraction and later intake integrations have not started.
+Next: M4 Slice 3 - Durable Document Understanding.
 Historical entries below retain the status at the time they were recorded; the
 final operational/repository closure entry records the current state.
 
@@ -3913,3 +3915,225 @@ accepted; scanner/security release is NOT implemented. Slice 3 classification/
 extraction has not started; email/machine integration remain later work. Slices 2–6
 have not started. **M4 remains INCOMPLETE.** Next: **M4 Slice 2 — Secure Storage,
 Scanning and Retrieval**; it is not implemented in this closure.
+
+
+M4 Slice 2 ? secure storage, scanning and retrieval implementation (2026-10-25)
+
+**IMPLEMENTED; independent acceptance pending. Slice 2 is not accepted or CLOSED.**
+Slice 1 remains ACCEPTED / CLOSED and M3 remains CLOSED. One additive migration,
+`0029_document_security`, follows the unchanged accepted 0028. All 15 accepted
+0023?0028 migration/SQL sources retain their Git fingerprints. Primary remains
+expected at 0027; neither 0028 nor 0029 is deployed. No primary connection, worker
+provisioning/activation, commit or push occurred in this implementation task.
+
+The provider-neutral DocumentStorage boundary now has a private S3-compatible
+adapter. Production/staging fail closed on local fallback, invalid/insecure config,
+public bucket ACL/policy or unverifiable privacy. The adapter uses opaque server
+keys, conditional nonoverwrite PUT, bounded streaming/spooling, SHA256/checksum
+support, provider server-side encryption and verified TLS. Actual bytes/size/hash
+are recomputed before scan/retrieval; metadata alone cannot certify content. Slice 1
+staging/retired-key watches and retained-reference cleanup remain in force; canonical
+evidence is never deleted or silently repaired by retrieval/scanning.
+
+`python -m app.scan_worker` is a purpose-specific process reusing M3 worker engine,
+health, polling/backoff, shutdown/cancellation and reconnect primitives. One restricted
+LOGIN maps to one active DOCUMENT_SECURITY_SCAN ServiceIdentity and one organization.
+It cannot run AP actions or AP failure-outbox maintenance as an authorized principal.
+No new database role or queue framework was introduced. Worker configuration failures
+are bounded/redacted. Session_user remains the hard ceiling; optional GUC narrowing,
+including reused Sessions/savepoints and direct history reads, fails closed.
+
+Canonical content finalization atomically writes a fixed document/policy-v1 scan
+BackgroundJob, immutable request and SYSTEM-origin audit. Existing eligible canonical
+unassessed content is scheduled on upgrade without fabricated scanner evidence.
+A committed short claim precedes storage/scanner I/O outside transactions; a fresh
+transaction locks Job then Run, fences the exact claimant/attempt/content/lease,
+records immutable assessment and audit, updates the protected current projection,
+and closes the Run/Job atomically. Final live-time fencing rolls back all terminal
+writes if stale. The original immutable Document UNASSESSED value is preserved;
+current security truth resides in the protected assessment/projection, not a caller
+flip of a Document flag. All three new tables are migration-owned with ENABLE/FORCE
+RLS, composite source/tenant FKs and no API/worker DML. Five exact protected scanner
+entrypoints have fixed search_path, restricted function ownership and no PUBLIC
+EXECUTE; private helpers remain inaccessible.
+
+The real ClamAV adapter sends verified bytes through bounded loopback INSTREAM,
+checks engine/definition provenance before/after, caps response size and uses an
+absolute timeout. Version-1 database policy releases CLEAN only with complete
+provenance and definitions no older than seven days (one-day forward skew bound).
+Prohibited content completes as REJECTED; inconclusive provenance/limits require
+review. Technical scanner/storage errors stay quarantined with three total attempts
+and durable 30/60-second retry backoff, then SECURITY_ERROR/DEAD_LETTER. Objective
+expired-lease recovery can use another eligible same-tenant scanner; stale results
+cannot release. Lost commit acknowledgements reuse persisted observations without
+rescanning/duplicate audit. Shutdown query cancellation rolls back and preserves
+recoverable claims; it does not fabricate a scan/security/AP failure.
+
+Authorized retrieval requires human document.read, tenant ownership, linked-invoice
+legal-entity scope, protected release proof and verified bytes. It rechecks authority
+in a fresh transaction after I/O, commits audit before streaming and holds no database
+transaction during client delivery. Attachment disposition, encoded safe filenames,
+trusted MIME, nosniff/no-store/CSP sandbox and disconnect cleanup are enforced.
+Missing/corrupt objects return bounded failure without content, with a controlled
+retrieval-failure audit. Quarantined/rejected/review/error or uncertified legacy
+Documents cannot use ordinary retrieval. Intake status exposes bounded progression,
+attempt/retry information; the minimal authenticated `/intake` frontend reads a
+receipt and enables download only for RELEASED content. It does not add automatic
+planning, classification, extraction, normalization or Invoice/liability creation.
+
+Real local integrations were established without Docker, system services, primary
+access or production credentials: official digest-verified ClamAV 1.5.4 with signed
+FreshClam databases (tested definition version 28164), and a test-only RustFS 1.0.3
+S3-compatible peer. Both ran unprivileged in isolated WSL directories on discovered
+loopback ports. Ephemeral test credentials, TLS certificate and encryption key were
+generated, never versioned/printed, and removed with the transient service data.
+The application is not coupled to RustFS or a production hosting choice. The real
+suite verifies HTTPS/private access, AES256 SSE, checksums/nonoverwrite, interrupted
+reads/uncertain PUT, tampering detection, clean PDF/PNG/JPEG, the standard harmless
+antivirus test pattern in memory, and real storage?scanner?database release?HTTP
+retrieval. `scripts/run_document_security_integrations.py` reproduces the isolated
+setup from verified cached official packages and signed definitions; operations and
+configuration prerequisites are in docs/M4_SECURITY_OPERATIONS.md.
+
+Final Slice 2 focused three-module collection: **117 passed, 0 failed, 0 skipped,
+0 deselected**, including **8 real integration tests** (not additive). Coverage also
+includes real restricted PostgreSQL identities, purpose separation, both new owner-
+contamination cases, exact ACL/RLS/ownership, GUC narrowing, competing claim/finalizer
+connections, rollback at each terminal write, final lease expiry, real OS-process
+termination boundaries, lost acknowledgements, grace cancellation, retrieval scope
+and HTTP safety. Empty downgrade/re-upgrade additionally compares the entire
+pre-0029 ownership, table/column/function/schema ACL, RLS-policy and function-definition
+catalog; the strengthened lifecycle case was independently rerun: 1 passed, not
+additive to the focused collection. The contamination fixture restores the original effective database
+ACL after PostgreSQL's owner-change ACL rewrite; no extra privilege is retained.
+
+Affected collection: **1,311 passed, 0 failed, 0 skipped, 0 deselected** across 44
+existing affected modules plus all three Slice 1 modules. This includes **1,161
+existing affected regressions**, **150 Slice 1 tests**, **712 M3-named tests**, and
+73 worker-process / 73 maintenance-process tests; these subsets overlap and are NOT
+additive. Both accepted M3 admin-contamination tests executed and passed. The initial
+interrupted run is not counted; only the completed collection is evidence. Full
+backend milestone closure remains deferred, not claimed by these results. The complete
+150-test Slice 1 collection was additionally rerun against the final shared intake
+read-model changes: 150 passed, 0 failed, 0 skipped, 0 deselected; it is not additive.
+
+Frontend: **34 passed, 0 failed, 0 skipped**; TypeScript and ESLint pass. Python AST
+and connection-prohibited safe imports, dependency consistency/published advisory
+metadata, versionable credential/artifact scans and git diff --check pass. The only
+new application dependency is bounded boto3 (tested 1.43.118; transitive dependencies
+also checked). No credentials, environment files, local service data, test reports or
+parser artifacts are versionable. Framework/Alembic/Node deprecation warnings remain.
+The existing non-blocking Linux structural-validator resource-limit qualification
+remains; running Linux service limits does not certify that parser-specific branch.
+
+All seven test connections were live-verified as isolated ap_employee_test:5433,
+PostgreSQL 17.11, UTF8 before mutation, including the postgres test admin. Temporary
+real services are stopped and ephemeral keys/data removed; permanent isolated
+PostgreSQL roles/configuration, including TEST_ADMIN_DATABASE_URL, are retained.
+The disposable application schema returns to the normal empty fixture end state.
+Production hosting/IAM/secret-manager/scanner deployment remain explicit future
+operational prerequisites; no production cloud credentials are needed for the local
+integration proof. **Independent Slice 2 review is next; Slice 3 is NOT started and
+M4 is INCOMPLETE.**
+
+
+M4 Slice 2 - F1 endpoint-policy remediation (2026-10-25)
+
+Independent Slice 2 review BLOCKED on exactly F1: validating only the application's
+DOCUMENT_STORE_ENDPOINT did not constrain boto3 endpoint resolution when that field
+was absent. AWS_ENDPOINT_URL_S3, AWS_ENDPOINT_URL or shared AWS service/profile
+configuration could select HTTP; certificate verification alone does not make an
+HTTP request use TLS. Other reviewed Slice 2 areas are not reopened.
+
+**F1 remediated; SAME independent reviewer recheck pending. Slice 2 is not accepted.**
+The localized storage constructor now sets the supported client-level botocore
+ignore_configured_endpoint_urls=True and explicit use_ssl=True. SDK environment
+and shared-config endpoints are ignored, including attempts to set SDK ignore=false.
+Only application-validated DOCUMENT_STORE_ENDPOINT may select a custom endpoint;
+absent it, normal AWS S3 HTTPS resolution remains in effect. The explicit testing-
+only loopback HTTP exception is preserved and cannot be enabled by SDK config.
+Credential loading, private-bucket checks, TLS certificate verification, encryption,
+checksums, conditional nonoverwrite and scanner/database authority are unchanged.
+
+Rerun evidence: narrow F1 regressions **15 passed, 0 failed, 0 skipped, 0 deselected**;
+combined F1 plus existing storage/configuration adapter collection **57 passed,
+0 failed, 0 skipped, 0 deselected** (15 is included, not additive). Tests use actual
+boto3 clients with synthetic credentials and isolated temporary AWS config files.
+Production override probes allow hypothetical HTTP traffic to reach a harmless
+loopback peer rather than hiding it behind a universal transport mock; the peer
+received zero requests, and actual prepared requests resolved to AWS HTTPS before
+being stopped at the test's HTTPS network boundary. Tests also preserve explicit
+HTTPS, default AWS endpoints and the deliberate test-only HTTP path. Temporary AWS
+config/credential files are removed after each test; developer AWS files are untouched.
+
+The retained pre-F1 evidence remains 117 Slice 2 focused and 1,311 affected passes,
+including the 150 Slice 1 cases. Those collections are retained evidence, not claimed
+as rerun for this configuration-only fix. The existing real HTTPS/SSE object-store
+and scanner suite was rerun: **8 passed, 0 failed, 0 skipped, 0 deselected**, including
+roundtrip, privacy, conditional nonoverwrite, tamper detection, uncertain PUT,
+TLS/SSE evidence and the storage -> scanner -> protected release -> HTTP retrieval flow.
+All seven PostgreSQL identities were reverified against isolated ap_employee_test
+on port 5433 before that integration's disposable database fixture. Temporary
+services and ephemeral keys/data were removed; the disposable schema is empty.
+AST, safe-import, dependency, credential/artifact, diff and migration-integrity
+checks pass. These reruns do not constitute a complete backend closure suite.
+No scanner, SQL, migration, release, identity, RLS, Job/Run,
+retrieval or frontend executable source changed during F1 remediation. All accepted
+0023-0028 sources and the unaccepted 0029 migration/SQL files remain unchanged; 0029
+is still the single head. Primary was neither connected to nor modified, remains
+expected at 0027, and 0028/0029 remain undeployed. Slice 3 is not started; M4 remains
+incomplete. Nothing is staged, committed or pushed.
+
+
+M4 Slice 2 - final independent acceptance and repository closure (2026-10-25)
+
+**Independent acceptance: PASS. F1 CLOSED. M4 Slice 2 ACCEPTED / CLOSED.**
+M3 remains CLOSED; M4 is the current, INCOMPLETE milestone; Slice 1 remains CLOSED.
+This mechanical repository closure updates CURRENT_STATE only. The accepted
+executable, test, dependency and migration tree is preserved without redesign or
+functional change. docs/M4_SECURITY_OPERATIONS.md matches the accepted runtime,
+security and operational prerequisites and requires no closure edit.
+
+Accepted Slice 2 comprises private production-capable S3-compatible storage;
+fail-closed configuration; exact-byte length/SHA256 verification; a provider-neutral
+scanner boundary and real ClamAV integration; durable policy-bound scan Jobs/Runs;
+immutable security-assessment history; purpose-isolated protected release/rejection;
+committed claim, external I/O and fresh fenced finalization; bounded retry/recovery;
+lost-ack/crash reconciliation; authorized released-document retrieval; quarantine/
+rejected retrieval denial; streaming HTTP safety; RLS/ACL/SECURITY DEFINER controls;
+audit; and additive migration 0029. No classification/extraction, automatic liability
+creation or later M4 capability is introduced by closure.
+
+F1 is independently CLOSED: SDK-configured custom endpoints are ignored as storage
+authority. Application-validated DOCUMENT_STORE_ENDPOINT remains the sole custom
+endpoint authority; absent it, normal AWS endpoint resolution uses HTTPS. The
+production plaintext override bypass through environment/shared SDK configuration
+is closed. The explicit isolated-test HTTP exception remains testing-only.
+
+Retained implementation evidence: 117 focused Slice 2 passed; 1,311 affected passed;
+150 Slice 1 regression passed; 8 real integration cases passed. Each reported
+collection had 0 failed, 0 skipped and 0 deselected. These collections overlap and
+are not additive; they are not a complete backend milestone closure suite.
+Initial independent review additionally executed 147 Python tests and 34 frontend
+tests successfully, with TypeScript and ESLint passing.
+
+F1 remediation evidence: 57 storage/configuration tests passed, including the 15 F1
+regressions. Final same-reviewer recheck independently reran 57 tests with 0 failed,
+0 skipped and 0 deselected, plus 3 real HTTPS/SSE object-store tests successfully.
+The final independent result is PASS with no remaining blocker. No PostgreSQL or
+real integration suite is rerun solely for this documentation-only Git closure.
+
+Source head remains 0029_document_security. All 15 accepted 0023-0028 migration/SQL
+fingerprints are unchanged; 0029 remains identical to the accepted review tree.
+Primary remains expected at 0027_controlled_internal_outbox; both 0028 and 0029
+remain undeployed. Neither database is connected to or mutated during closure;
+no production scanner/storage identity is provisioned and no primary runtime is
+launched. The seven isolated PostgreSQL test settings, including the required
+TEST_ADMIN_DATABASE_URL, are retained. No local secrets, AWS config, TLS private
+keys, object-store data, scanner definitions/runtime files or reports are versioned.
+
+Non-blocking operational follow-up remains: Linux structural-parser runtime
+resource-limit qualification, existing deprecation warnings, and production
+storage/IAM/scanner provisioning at an authorized deployment step. Closure does
+not select production hosting, deploy migrations or certify M4 complete.
+**Next: M4 Slice 3 - Durable Document Understanding. Slice 3 is NOT started.**

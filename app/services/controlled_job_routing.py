@@ -13,6 +13,8 @@ def reject_generic_controlled_job(db, job_id):
         return  # Accepted historical migrations retain their generic behavior.
     controlled = db.scalar(text("""
         SELECT EXISTS(SELECT 1 FROM public.background_jobs j WHERE j.id=:job AND (
+          j.job_type='DOCUMENT_SECURITY_SCAN' OR j.idempotency_key LIKE 'document-scan:%'
+          OR
           j.idempotency_key LIKE 'employee-step:%'
           OR EXISTS(SELECT 1 FROM public.employee_actions a WHERE a.background_job_id=j.id)
           OR EXISTS(SELECT 1 FROM public.work_plan_revisions p WHERE p.correlation_id=j.correlation_id OR p.work_item_id::text=j.payload->>'work_item_id')

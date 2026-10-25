@@ -35,6 +35,7 @@ export type OrganizationApi = Readonly<{
     resourcePath: OrganizationResourcePath,
     options?: RequestInit,
   ) => Promise<T>;
+  download: (resourcePath: OrganizationResourcePath) => Promise<Blob>;
 }>;
 
 export class ApiError extends Error {
@@ -78,6 +79,7 @@ async function request<T>(
   options: RequestInit,
   includeCsrf: boolean,
   organizationId: string | null = null,
+  responseKind: "json" | "blob" = "json",
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
@@ -139,6 +141,18 @@ async function request<T>(
     return undefined as T;
   }
 
+  if (responseKind === "blob") {
+    const limit = 20 * 1024 * 1024;
+    const length = Number(response.headers.get("Content-Length"));
+    if (!Number.isSafeInteger(length) || length < 1 || length > limit) {
+      throw new ApiError(502, "Document response is unavailable.");
+    }
+    const blob = await response.blob();
+    if (blob.size !== length || !["application/pdf", "image/png", "image/jpeg"].includes(blob.type)) {
+      throw new ApiError(502, "Document response is unavailable.");
+    }
+    return blob as T;
+  }
   return response.json() as Promise<T>;
 }
 
@@ -213,7 +227,7 @@ function organizationRequestPath(
   const hasTraversal = pathname
     .split("/")
     .some((segment) => segment === "." || segment === "..");
-  const isSupportedResource = ["/invoices", "/vendors"].some(
+  const isSupportedResource = ["/invoices", "/vendors", "/intake-submissions", "/documents"].some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 
@@ -253,6 +267,10 @@ export function createOrganizationApi(
 
   return Object.freeze({
     fetch: organizationFetch,
+    download: (resourcePath: OrganizationResourcePath) => request<Blob>(
+      organizationRequestPath(organizationId, resourcePath),
+      { method: "GET", cache: "no-store" }, true, organizationId, "blob",
+    ),
   });
 }
 

@@ -295,7 +295,7 @@ def submit_intake(db: Session, *, storage: DocumentStorage, tenant: TenantContex
     try:
         submission_id = _reserve(db, tenant, idempotency_key, channel, prepared)
         durable = intake_status(db, tenant=tenant, submission_id=submission_id, upload_permission=True)
-        if durable["status"] in ("QUARANTINED", "REVIEW_REQUIRED"):
+        if durable["status"] in ("QUARANTINED", "REVIEW_REQUIRED", "RELEASED"):
             return durable
         reconcile_intake(db, storage=storage, tenant=tenant, submission_id=submission_id)
         _authorize(db, tenant)
@@ -348,12 +348,31 @@ def intake_status(db: Session, *, tenant: TenantContext, submission_id: UUID, up
     failures = {identity:row.failure_code if row else None for identity,row in latest.items()}
     complete = len(attachments) == submission.attachment_count and all(a.document_id for a in attachments)
     review = any(failures.get(a.id) == "HISTORICAL_REVIEW" for a in attachments if not a.document_id)
+    security, scan_progress = {}, {}
+    if db.get_bind().dialect.name != 'postgresql' or db.scalar(text("SELECT to_regclass('public.document_security_state')")):
+        from app.domain.document_security import DocumentSecurityState
+        security = dict(db.execute(select(DocumentSecurityState.document_id,DocumentSecurityState.status).where(
+            DocumentSecurityState.organization_id==tenant.organization_id,
+            DocumentSecurityState.document_id.in_([a.document_id for a in attachments if a.document_id]))).all())
+        from app.domain.document_security import DocumentScanRequest
+        from app.domain.models import BackgroundJob
+        jobs = db.execute(select(DocumentScanRequest.document_id,BackgroundJob.status,BackgroundJob.attempt_count,BackgroundJob.run_after).join(BackgroundJob,
+            (BackgroundJob.id==DocumentScanRequest.job_id)&(BackgroundJob.organization_id==DocumentScanRequest.organization_id))
+            .where(DocumentScanRequest.organization_id==tenant.organization_id,
+                DocumentScanRequest.document_id.in_([a.document_id for a in attachments if a.document_id]))).all()
+        for document_id, job_status, attempts, due in jobs:
+            value=job_status.value if hasattr(job_status,'value') else job_status
+            scan_progress[document_id]={'scan_job_status':value,'scan_attempt_count':attempts,
+                'scan_next_attempt_at':due.isoformat() if value=='RETRY' else None}
+            if value=='RUNNING':security[document_id]='SCANNING'
+    released = complete and all(security.get(a.document_id)=='RELEASED' for a in attachments)
     return {"id": str(submission.id), "correlation_id": str(submission.correlation_id), "channel": submission.channel,
-        "status": "QUARANTINED" if complete else ("REVIEW_REQUIRED" if review else "INCOMPLETE"),
+        "status": ("RELEASED" if released else "QUARANTINED") if complete else ("REVIEW_REQUIRED" if review else "INCOMPLETE"),
         "attachments": [{"id": str(a.id), "ordinal": a.ordinal, "filename": a.filename,
             "content_type": a.detected_content_type, "size_bytes": a.size_bytes,
             "document_id": str(a.document_id) if a.document_id else None,
-            "storage_status": "PRESENT" if a.document_id else "INCOMPLETE", "security_status": "UNASSESSED",
+            "storage_status": "PRESENT" if a.document_id else "INCOMPLETE", "security_status": security.get(a.document_id,"UNASSESSED"),
+            **scan_progress.get(a.document_id,{}),
             "staging_status": latest[a.id].state if latest[a.id] else "RESERVED",
             "failure_code": None if a.document_id else failures.get(a.id)} for a in attachments]}
 

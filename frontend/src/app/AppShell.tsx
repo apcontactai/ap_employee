@@ -8,7 +8,7 @@ import { useAuth } from "./AuthProvider";
 type AppShellProps = {
   children: ReactNode;
   title: string;
-  active: "overview" | "invoices";
+  active: "overview" | "invoices" | "intake";
 };
 
 export default function AppShell({ children, title, active }: AppShellProps) {
@@ -38,6 +38,11 @@ export default function AppShell({ children, title, active }: AppShellProps) {
           <Link className={`nav-item ${active === "invoices" ? "active" : ""}`} href="/invoices">
             <span className="nav-icon" aria-hidden="true">□</span>
             <span>Invoices</span>
+          </Link>
+
+          <Link className={`nav-item ${active === "intake" ? "active" : ""}`} href="/intake">
+            <span className="nav-icon" aria-hidden="true">⇩</span>
+            <span>Document security</span>
           </Link>
 
           <a className="nav-item" href="#">

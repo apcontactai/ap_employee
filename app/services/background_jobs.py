@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Mapping
+from typing import Literal, Mapping
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -23,12 +23,19 @@ from app.domain.models import APWorkItem, BackgroundJob
 
 class JobType(str, Enum):
     AP_WORK_ITEM_STEP = "AP_WORK_ITEM_STEP"
+    DOCUMENT_SECURITY_SCAN = "DOCUMENT_SECURITY_SCAN"
 
 
 class WorkItemStepPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     work_item_id: UUID
+
+
+class DocumentScanPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: UUID
+    policy_version: Literal[1]
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,9 @@ JOB_DEFINITIONS: Mapping[JobType, JobDefinition] = {
         payload_model=WorkItemStepPayload,
         max_attempts=3,
         timeout_seconds=300,
+    ),
+    JobType.DOCUMENT_SECURITY_SCAN: JobDefinition(
+        payload_version=1, payload_model=DocumentScanPayload, max_attempts=3, timeout_seconds=60,
     ),
 }
 
@@ -119,6 +129,8 @@ def enqueue_job(
         raise ValueError("run_after must be timezone-aware.")
 
     registered_type = _registered_type(job_type)
+    if registered_type == JobType.DOCUMENT_SECURITY_SCAN:
+        raise ValueError("Document scanning intent is created by protected intake finalization.")
     definition = JOB_DEFINITIONS[registered_type]
     try:
         typed_payload = definition.payload_model.model_validate(payload)

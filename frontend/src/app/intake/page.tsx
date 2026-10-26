@@ -5,6 +5,7 @@ import AppShell from "../AppShell";
 import { useAuth, useOrganizationApi } from "../AuthProvider";
 import { ApiError } from "../../lib/api";
 import { canDownload, scanProgress, type SecurityAttachment } from "../../lib/document-security";
+import Understanding from "./Understanding";
 
 type Receipt = { id: string; attachments: SecurityAttachment[] };
 
@@ -64,6 +65,7 @@ function SecurityReceipt() {
         {receipt && <ul>{receipt.attachments.map((attachment) => <li key={attachment.id}>
           <strong>{attachment.filename}</strong> — {scanProgress(attachment)}{" "}
           <button type="button" disabled={busy || !canDownload(attachment)} onClick={() => void download(attachment)}>Download</button>
+          {canDownload(attachment) && <Understanding documentId={attachment.document_id!} />}
         </li>)}</ul>}
       </div>
     </main>

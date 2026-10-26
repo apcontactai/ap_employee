@@ -1,23 +1,24 @@
 AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
-Snapshot date: 2026-10-25
+Snapshot date: 2026-10-26
 Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
-Latest milestone status (2026-10-25): **M3 CLOSED; M4 is the current milestone**.
-**M4 Slice 1 CLOSED. M4 Slice 2 ACCEPTED / CLOSED; independent acceptance PASS,
-F1 CLOSED.** Source head is 0029_document_security. Primary remains expected at its
-accepted deployed revision 0027_controlled_internal_outbox; neither 0028 nor 0029
-has been deployed. Primary was not connected to during Slice 2 implementation.
-Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; worker, maintenance
-and scanning processes have NOT been launched on primary. Runtime activation
-requires a separate authorized operational step. M4 remains INCOMPLETE. Slice 3
-classification/extraction and later intake integrations have not started.
-Next: M4 Slice 3 - Durable Document Understanding.
-Historical entries below retain the status at the time they were recorded; the
-final operational/repository closure entry records the current state.
+Latest milestone status (2026-10-26): **M3 CLOSED; M4 is the current milestone**.
+**M4 Slice 1 CLOSED. M4 Slice 2 ACCEPTED / CLOSED. M4 Slice 3 ACCEPTED / CLOSED;
+F1-F4 CLOSED. M4 Slice 4 NOT STARTED.** Source head is
+0030_document_understanding. Primary remains expected at the accepted deployed
+revision 0027_controlled_internal_outbox; 0028, 0029 and 0030 remain undeployed.
+Primary was not connected to during Slice 3 implementation or validation.
+Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; no worker,
+maintenance, scanning or understanding process has been launched on primary.
+Runtime activation requires a separate authorized operational step. M4 remains
+INCOMPLETE. Slice 4 review/promotion and Slices 5-6 have not started.
+Next: M4 Slice 4 - Trusted Review and Promotion. No Slice 4 work is included in closure.
+Historical entries below retain their status at the time recorded; the latest
+implementation checkpoint records the current state.
 
 1. Purpose of This Document
 
@@ -4137,3 +4138,363 @@ resource-limit qualification, existing deprecation warnings, and production
 storage/IAM/scanner provisioning at an authorized deployment step. Closure does
 not select production hosting, deploy migrations or certify M4 complete.
 **Next: M4 Slice 3 - Durable Document Understanding. Slice 3 is NOT started.**
+
+
+M4 Slice 3 - durable document understanding implementation (2026-10-26)
+
+**IMPLEMENTED; independent acceptance PENDING. Slice 3 is NOT accepted or closed.**
+Slice 1 and Slice 2 remain CLOSED; M3 remains CLOSED; M4 remains INCOMPLETE.
+The next gate is a fresh GPT-6 Astra / Extra High / Local / Ultra OFF independent
+review. Nothing has been staged, committed, pushed or deployed by this task.
+
+Additive migration **0030_document_understanding**, descending from accepted 0029,
+adds document-level request, immutable attempt and current-state structures. M2's
+InvoiceExtraction still requires an Invoice and human provenance; neither is
+fabricated for system processing. Existing ExtractionField and EvidenceAnchor are
+reused with an exclusive understanding-Run parent, concrete field status and line
+position. Legacy Invoice-linked field/immutability semantics are preserved. No
+Invoice, InvoiceVersion or InvoiceLineVersion is created or promoted by this path.
+
+A protected deferred release trigger creates singleton pipeline-1 understanding
+intent in the same transaction as valid Slice 2 CLEAN/release evidence and closed
+scan Job/Run. Backfill schedules only valid existing released canonical documents;
+it creates no historical candidate or security certification. Unreleased documents
+cannot be claimed. Purpose DOCUMENT_UNDERSTANDING authenticates session_user through
+one ServiceIdentity/organization, separate from scanning/AP/promotion authority.
+All new tables are migration-owned with ENABLE/FORCE RLS, no worker table DML,
+private helpers, fixed trusted search_path and exactly five reviewed worker-facing
+SECURITY DEFINER signatures. Accepted 0023-0029 migration/SQL sources (18 files)
+remain byte-identical and have no Git diff from the accepted Slice 2 checkpoint.
+
+`python -m app.understanding_worker` reuses M3's dedicated READ COMMITTED pool,
+startup checks, safe process diagnostics, bounded polling/reconnect and shutdown.
+A short committed claim precedes verified storage/provider I/O outside database
+transactions; a fresh transaction rechecks exact hash/size/release Run, identity,
+purpose, pipeline and lease/fence before persisting candidates, projection and
+audit atomically. Lock order is Job -> Run -> release state. Final live-time fencing,
+same-tenant expiry recovery, lost acknowledgement, rollback and process death are
+covered. Three technical attempts use 30/60-second retry delay; quality outcomes
+complete for review. Shutdown cancellation leaves durable recovery state without
+inventing provider/AP failure. No automatic Plan/Task/Action continuation exists.
+
+The provider-neutral contract has a real local pypdfium2 5.14 / Tesseract 5 integration
+with English OCR; Tesseract 5.3.4 and the English model fingerprint were exercised
+in the isolated unprivileged WSL test runtime. Usable digital PDF text is preferred;
+scanned PDFs and PNG/JPEG photos use bounded rendering/OCR. Common orthogonal
+rotations, small skew, multipage context, repeated headers and wrapped descriptions
+preserve page/region/snippet/element evidence and transform metadata. Nonzero PDF
+crop origins use rendering to preserve viewport coordinates. Distinct invoice
+numbers across pages require review without merging invoices. Classification is
+INVOICE / SUPPORTING_DOCUMENT / OTHER / UNKNOWN; non-invoices get no financial
+field/line candidates. The reader handles bounded labeled vendor/table layouts;
+unrecognized layouts/languages and poor input require review, not invented values.
+
+Candidates cover 27 header fields and 12 attributes per line, with raw and
+conservatively normalized values. Date/grouping ambiguity, missing, unreadable,
+conflicting and review-required conditions are explicit. Printed GSTIN is format
+normalization only. Uncertain OCR amounts retain observed text/evidence while
+withholding normalized values; confidence remains internal and is absent from the
+accountant read model. No tax, vendor, accounting, approval or payment authority is
+inferred. Private derivatives are bounded/removed; provider output, input size,
+pages, pixels, values, evidence, CPU, memory and wall time have explicit limits.
+See [M4 understanding operations](M4_UNDERSTANDING_OPERATIONS.md) for the contract,
+provider prerequisites, bounds, transaction/security model and test command.
+
+The authorized understanding GET reuses document.read, current release, tenant and
+linked-invoice legal-entity scope checks; it returns bounded status, candidates,
+lines and evidence with no-store headers. The /intake view shows concrete quality
+states and source evidence. No confidence badges, storage keys, raw OCR dumps,
+correction/promotion controls or permanent page-image URLs are exposed.
+
+Pre-remediation validation: **118 focused Slice 3 passed** (51 provider/contract and 67 real
+PostgreSQL/process cases). They ran together with **8 real Slice 2 HTTPS/SSE/ClamAV
+integration passes**, in one **126 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected** collection. The separate affected M1/M2/M3/M4 collection recorded
+**1,639 passed / 0 failed / 0 errors / 0 skipped / 0 deselected**. These results are
+reported by collection and are not added to historical overlapping runs or labeled
+as a full-backend milestone closure run. Both understanding owner/admin
+contamination cases and the retained scanner/authority regressions executed.
+Real-provider evidence includes digital/scanned PDFs, photos, rotation, skew/faint
+input, multipage lines, crop-origin evidence and an alternate vendor/tax-column
+layout. Timeout, connection/rate-limit, malformed/partial/oversize response,
+unsupported content, storage outage/tamper, fencing and transaction faults are
+bounded. The table-header phrase parser respects column spacing rather than
+merging separate Tax and Amount columns.
+
+TypeScript, ESLint and **34 frontend tests** pass. Python AST/safe imports,
+dependency consistency, credential/artifact scans, diff checks and single-head
+checks pass. All seven test identities were live-reverified against isolated
+localhost:5433 / ap_employee_test / PostgreSQL 17.11 / UTF8 before mutation and at
+completion. Test schema is empty, restricted permanent test roles are retained,
+and ephemeral service keys/data, parser derivatives and temporary XML reports are removed.
+All seven TEST_* settings, including TEST_ADMIN_DATABASE_URL, remain required
+local infrastructure and were not edited or removed.
+
+Primary remains expected at **0027_controlled_internal_outbox**. 0028/0029/0030
+remain undeployed; primary was neither connected to nor mutated. Slice 4 trusted
+review/promotion, later integration intake and M5+ capabilities have NOT started.
+Non-blocking qualification: Windows renderer Job Object and Linux OCR bridge
+limits were exercised; end-to-end native Linux renderer limit enforcement remains
+an operational platform follow-up. Existing dependency/deprecation warnings remain.
+Production runtime/provider/storage identities and deployment require a separate
+authorized operational step; this implementation does not activate primary.
+
+M4 Slice 3 - same acceptance gate F1-F4 remediation (2026-10-26)
+
+Independent review BLOCKED on four document-reading defects: right-aligned rate/
+amount misassignment (F1), PO references overriding invoice identity (F2), sparse
+summary discounts becoming product lines (F3), and digit-bearing wrapped descriptions
+being discarded (F4). The first remediation corrected the original probes. The
+subsequent SAME-reviewer recheck CLOSED F2-F4 but found an additional F1 sparse-row
+misassignment; the final F1 remediation checkpoint below supersedes the original
+F1 completion claim. Slice 3 is NOT accepted or closed; Slice 4 has NOT started.
+
+The change is localized to interpretation/extraction. A bounded spatial row/cell
+model joins same-row provider fragments, derives column regions from measured
+header boxes and consistent body-cell gaps, and preserves ordinary right-aligned
+quantity/rate/amount columns. Overlapping, inconsistent or unmeasured financial
+geometry withholds normalized amounts and retains explicit review evidence. A
+missing printed line total is review-required, never calculated. Strong normalized
+invoice titles and bounded field-density evidence identify the document; embedded
+PO/delivery/contract references do not override a clear invoice title. Conflicting
+document titles remain UNKNOWN/review. Exact sparse footer adjustments are excluded
+from purchased lines while structured products such as Freight service are retained.
+Description-only continuations may contain digits, preserve both source anchors,
+and use geometry/proximity rather than a digit prohibition. Supported page-break
+wraps require matching repeated headers and compatible page edges. Uncertain wraps
+remain unresolved review rows instead of disappearing. Unsupported layouts are
+review-routed; no claim of universal table recognition is made.
+
+Post-remediation collection: **196 focused passed / 0 failed / 0 errors / 0 skipped /
+0 deselected**, comprising 44 deterministic layout/classification tests, 32 genuine
+digital-PDF provider regressions, the existing 51 provider/contract cases and 69 real
+PostgreSQL/process cases. The exact 1,000.00 rate / 2,000.00 amount, TAX INVOICE -
+ORIGINAL with PO reference, Discount footer and alphanumeric-wrap probes pass through
+the real provider. Existing scanned PDF, PNG/JPEG, rotations, deskew/faint scans,
+multipage, crop origins, alternate layout and poor-quality withholding remain green.
+The final bounded-line guard was also checked by the 44-case deterministic suite.
+The PostgreSQL selection includes new clear/ambiguous spatial candidate persistence
+and read-model checks, evidence, rollback, stale/release-loss fencing, both admin/
+owner-contamination cases, migration lifecycle and no Invoice/InvoiceVersion/
+InvoiceLineVersion creation. Confidence remains absent from the human read model.
+
+Separate affected collection: **352 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected**, covering M2 extraction/validation/immutable attempts/promotion/evidence,
+M3 job creation and Slice 1 intake/structural/PostgreSQL plus Slice 2 storage/scanner
+adapter, endpoint-policy and PostgreSQL regressions. These collections are not
+added to overlapping preliminary reruns. The earlier 1,639 broad regressions, eight
+real Slice 2 HTTPS/SSE/ClamAV passes and seven AP execution cases at 0030 are retained
+pre-remediation evidence, not claimed as rerun here. Shared provider isolation,
+storage/scanner and execution-authority code did not change. Full-backend milestone
+closure remains deferred. All 34 frontend tests, TypeScript and ESLint pass.
+
+All seven explicit test identities were live-verified against isolated
+ap_employee_test / localhost:5433 / PostgreSQL 17.11 / UTF8 before mutation. Normal
+fixture teardown leaves the test application schema empty; permanent roles and all
+seven local TEST_* settings are retained. AST/safe imports, dependency consistency,
+credential/artifact and diff checks pass. All 18 accepted 0023-0029 migration/SQL
+files and all three 0030 migration/SQL files remain byte-identical. Head is still
+0030_document_understanding; five worker entrypoints and RLS/ACL are unchanged.
+The exact tree remains uncommitted and unstaged. Primary was neither connected to
+nor mutated; it remains expected at 0027, with 0028-0030 undeployed. M4 is INCOMPLETE.
+The native Linux renderer-limit follow-up and existing deprecation warnings remain
+non-blocking operational qualifications. No new authority, dependency, role, schema,
+LLM call, correction/promotion control or Slice 4 functionality was added.
+
+M4 Slice 3 - final F1 sparse-row remediation (2026-10-26)
+
+The SAME reviewer CLOSED F2, F3 and F4. F1 remained BLOCKED because a description-
+region number could fill a missing financial slot during positional calibration:
+Paper / 75 / Quantity 2 / blank Rate / Amount 2,000.00 became Quantity 75 and
+Rate 2. This was independently reproduced through the real digital provider before
+the correction. Additional F1 sparse-row remediation is now implemented; SAME
+reviewer recheck is PENDING. Slice 3 is NOT accepted. F2-F4 are not reopened.
+
+Subsequent independent recheck retained two residual F1 findings: tiny endpoint
+overlap could still normalize Model 200 as Quantity 200, and Line Amount could
+lose the Line token from its occupied header span. The residual remediation
+checkpoint below supersedes this earlier F1 completion checkpoint.
+
+Every separator now lies strictly in an empty gap between occupied header boxes.
+Calibration may only narrow those gaps after independent header/cell agreement;
+numeric syntax and matching cell counts cannot establish populated slots. Direct
+header-span occupancy supports unequal-width and left/center aligned headers;
+otherwise bounded edge agreement is required. Neighboring occupied header spans
+remain hard bounds. Financial assignments repeat these checks even after a valid
+calibration. Close tokens independently anchored to different columns are not
+concatenated. Numeric text wholly within the description region cannot fill a
+financial slot. Missing quantity/rate/amount cells remain holes; any missing core
+financial candidate requires review. No rate/amount is reconstructed arithmetically.
+
+The exact reviewer case now retains Description Paper 75, Quantity 2, Unit Price
+MISSING, and Total 2000.00, with overall NEEDS_REVIEW. The real-provider matrix
+covers 13 sparse/ambiguous variants: missing quantity/rate/amount, boundary and
+multiple numeric description tokens, narrow columns, unequal/adjacent headers,
+mixed widths, a preceding complete row, overlapping cells, unanchored gap data and
+an unanchored Rate after calibration. Clear geometry is read correctly; uncertain
+financial attribution withholds normalized values and retains evidence. Original
+right-aligned cases and the exact F2-F4 provider regressions remain green.
+
+Final focused collection: **225 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected**, comprising 58 layout unit tests, 45 real digital-PDF layout cases,
+51 existing provider/contract cases and 71 real PostgreSQL/process cases. This
+supersedes the earlier 196-case focused checkpoint; overlapping preliminary runs
+are not added. Two new genuine worker/provider cases, including a sparse row after
+a complete row, prove missing Rate and review state survive durable Job/Run,
+fenced finalization, candidate persistence and authorized reads. Both contamination
+cases, rollback, stale/release-loss fencing, lifecycle, evidence and no Invoice/
+InvoiceVersion/InvoiceLineVersion creation remain green. All 34 frontend tests,
+TypeScript and ESLint pass; MISSING/NEEDS_REVIEW survive the read model without
+numeric confidence. No API/frontend executable change was needed.
+
+Separate affected collection freshly rerun for this final F1 correction:
+**352 passed / 0 failed / 0 errors / 0 skipped / 0 deselected**. It covers M2
+extraction/validation/immutable attempts/promotion/evidence, M3 job creation,
+Slice 1 intake/structural/PostgreSQL and Slice 2 adapter/endpoint-policy/PostgreSQL
+regressions. No new executable change followed the final validation. The earlier
+1,639-case broad result, eight real Slice 2 HTTPS/SSE/ClamAV passes and seven AP
+execution cases remain retained historical evidence, not new reruns. Full-backend
+milestone closure is still deferred.
+
+All seven test identities were live-verified against ap_employee_test on isolated
+localhost:5433, PostgreSQL 17.11, UTF8. Normal teardown leaves the application
+schema empty; permanent test roles and all seven TEST_* settings remain intact.
+AST/safe imports, dependency consistency, credential/artifact scans and diff checks
+pass. All 18 accepted 0023-0029 migration/SQL fingerprints match the retained
+acceptance manifest; all three 0030 migration/SQL files are byte-identical to the
+reviewed starting tree. Head remains 0030; five worker signatures, RLS, release,
+ServiceIdentity and financial authority are unchanged. No schema/role/dependency
+was added. The exact tree remains unstaged/uncommitted. Primary was neither
+connected to nor mutated and remains expected at 0027; 0028-0030 are undeployed.
+Slice 4 has NOT started; M4 remains INCOMPLETE. SAME reviewer recheck is pending,
+not an acceptance PASS. Existing deprecations and native Linux renderer resource-
+limit validation remain non-blocking qualifications.
+
+M4 Slice 3 - F1 boundary-overlap/header-span residual remediation (2026-10-26)
+
+The latest SAME-reviewer recheck kept F2-F4 CLOSED and retained two F1 findings:
+endpoint-only overlap could normalize a Model 200 description fragment as Quantity,
+and Line Amount could be recognized using only Amount's span. Both residual
+remediations are implemented; SAME-reviewer recheck remains PENDING. Slice 3 is
+NOT accepted; this is not a claim of universal F1 closure. Slice 4 has NOT started.
+
+Numeric membership now requires meaningful measured overlap/center placement or
+bounded right alignment. Ratios of cell/header widths replace the endpoint shortcut;
+a center margin at the description-facing edge rejects a sliver intersection.
+The short right-alignment case still requires overlap, bounded center distance,
+neighbor bounds and unique edge proximity. These rules remain active after
+calibration. A majority-description boundary fragment with existing description
+text can retain that text while the competing financial field is AMBIGUOUS.
+The exact real-PDF Model 200 probe preserves Description Model 200, withholds
+Quantity, retains Unit Price 1000.00 and Total 2000.00, and requires review.
+Clear Quantity 200, ordinary right-aligned values, missing-cell holes, font sizes,
+column widths and PDF coordinate scales are covered separately. No arithmetic or
+LLM repair fills absent values.
+
+Known two-word headers use all measured token boxes: Line Amount, Unit Price/Rate,
+Tax/Net/Gross Amount, Line Total, Item Description and HSN/SAC Code. Adjacency is
+bounded by character widths and shared baseline overlap. Recognized partial or
+contradictory headers have no usable separator, instead of trusting a last token.
+Tests verify full occupied spans and that calibration only narrows valid gaps
+without crossing any printed header token. Single Rate/Amount/Qty/Quantity and
+widely separated Tax and Amount remain distinct supported cases.
+
+During validation, the existing final-fence fixture twice expired its 300ms lease
+before reaching the projection trigger. Its test-only delay now waits until the
+actual PostgreSQL deadline with a five-second setup window and a bounded wait.
+The projection sequence marker and exact rollback assertions are unchanged; the
+isolated final-fence test passes. No production lease, SQL, authority or clock
+behavior was changed. This fixture correction is included in the recheck tree.
+
+Final complete focused collection: **284 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected**: 88 layout unit tests, 72 real digital-PDF layout cases, 51 existing
+provider/contract cases and 73 real PostgreSQL/process cases. It includes 13 new
+boundary variants (description/financial position, touching/sliver/ambiguous center,
+font sizes, Qty/Quantity widths and coordinate scales), 14 real full-header-span
+cases, plus partial-header/baseline/gap guards. Original right-aligned widths,
+Paper 75/missing Rate, sparse/ambiguous rows and exact F2-F4 regressions remain green.
+Two new genuine worker cases prove Model 200 is retained while normalized Quantity
+is absent through Job/Run, fenced finalization, immutable candidates and authorized
+reads, with Rate 1000.00, Total 2000.00 and NEEDS_REVIEW. No Invoice/InvoiceVersion/
+InvoiceLineVersion is created. Both contamination cases and the final live-time
+rollback fence pass in the final complete collection.
+
+An initial combined run had 283 passes and one original-F1 provider invocation
+returning no pages; that failure's cause was not established. The unchanged case
+passed in isolation, and the unchanged complete collection then passed all 284.
+No automatic test retry, exclusion, parser-limit increase or provider fallback was
+added. Preliminary/isolated reruns are not added to the final collection count.
+
+Fresh affected collection: **352 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected**, covering the established M2 extraction/evidence/promotion, M3 job
+creation and Slice 1/2 intake/storage/security regression selection. All 34 frontend
+tests, TypeScript and ESLint pass. API/read-model checks retain AMBIGUOUS and review
+states without numeric confidence or new promotion controls. The earlier 1,639,
+real Slice 2 integration and AP-execution results remain historical evidence, not
+new reruns or full-backend closure. No source/test change followed final validation.
+
+All seven test identities were live-verified before mutation and at completion:
+isolated ap_employee_test / localhost:5433 / PostgreSQL 17.11 / UTF8. Normal teardown
+left the public application schema empty; permanent test LOGINs and all seven TEST_*
+settings remain intact. AST/safe imports, dependency consistency, credential/artifact
+and diff checks pass. All 18 accepted 0023-0029 migration/SQL fingerprints and the
+three frozen 0030 files remain unchanged; source head is still 0030. Worker SQL,
+signatures, RLS, release and ServiceIdentity authority are unchanged. Only the reader,
+directly required tests/fixtures and status/operations docs changed in this task.
+Nothing is staged, committed, pushed or deployed. Primary was not connected to or
+mutated and remains expected at 0027; 0028-0030 remain undeployed. SAME reviewer
+recheck is pending; Slice 3 is unaccepted, Slice 4 unstarted and M4 incomplete.
+Existing deprecations and native Linux renderer-limit validation remain non-blocking
+qualifications alongside the recorded earlier no-page provider invocation.
+
+M4 Slice 3 - final independent acceptance and mechanical repository closure (2026-10-26)
+
+**Independent acceptance: PASS. M4 Slice 3 ACCEPTED / CLOSED. F1-F4 CLOSED.**
+M4 Slice 1 and Slice 2 remain CLOSED; M3 remains CLOSED. M4 Slice 4 is NOT STARTED;
+M4 overall remains INCOMPLETE. Earlier implementation/recheck entries above retain
+their historical pending or blocked status; this entry records final acceptance.
+
+Accepted scope is durable document understanding for real digital/scanned PDFs and
+PNG/JPEG sources through the real local PDFium/Tesseract integration. It includes
+document-level immutable candidate history, classification, bounded header and line
+candidates, page/region evidence, and conservative poor-quality/ambiguity handling.
+Machine results remain candidates only: no automatic Invoice, InvoiceVersion or
+InvoiceLineVersion creation or promotion. Existing durable BackgroundJob/Run
+execution provides fenced finalization, bounded retry and recovery. Source bytes
+remain immutable; no arithmetic reconstruction or LLM repair fills financial holes.
+
+The SAME independent reviewer reproduced **284 focused passes / 0 failed / 0 errors /
+0 skipped / 0 deselected**: 88 unit, 72 real-layout, 51 provider/contract and 73
+PostgreSQL cases. Independent exact boundary/full-header probes and a genuine worker
+run confirmed safe ambiguity through persistence and authorized reads. All 34
+frontend tests, TypeScript and ESLint also passed during final acceptance.
+
+The implementation-side **352 passed** affected regression collection remains
+separately reported; it was not independently rerun in final acceptance. Earlier
+1,639-case broad regressions, eight real Slice 2 integrations and seven AP execution
+cases at 0030 remain historical evidence, not new final-acceptance executions.
+Overlapping collections and preliminary reruns are not added together. Mechanical
+closure uses lightweight checks only; the acceptance suite is not rerun for these
+documentation-only status changes.
+
+Non-blocking qualifications remain explicit:
+
+- One earlier no-page provider invocation has unknown cause. It did not recur in
+  five unchanged invocations or the complete final 284-case acceptance run. Zero-page
+  input safely returned technical/provider failure with no candidates, and the
+  contract rejected extracted financial candidates without pages.
+- Native Linux renderer resource-limit qualification remains future runtime work.
+- Existing deprecation warnings remain.
+
+Source migration head remains **0030_document_understanding**. Primary remains
+expected at **0027_controlled_internal_outbox**; **0028-0030 remain undeployed**.
+Primary is neither connected to nor mutated for mechanical closure. Accepted
+0023-0029 fingerprints and all three reviewed 0030 files remain unchanged.
+Only documentation acceptance/status wording changes during closure; the accepted
+executable tree, tests and authority controls remain unchanged. Full staged diff
+inspection found one pre-existing extra blank line at EOF in
+`app/understanding/limits.py`; it is retained to preserve the accepted source bytes.
+This is a whitespace-only closure hygiene note, not a Slice 3 acceptance blocker.
+No Slice 4 work is performed. The repository is ready for
+**M4 Slice 4 - Trusted Review and Promotion**
+after the accepted tree and closure documentation are committed and pushed.

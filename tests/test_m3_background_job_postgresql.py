@@ -40,7 +40,7 @@ TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 
 def test_job_schema_is_current_head_and_tenant_safe():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0029_document_security"]
+    assert script.get_heads() == ["0030_document_understanding"]
     assert script.get_revision(HEAD).down_revision == PREVIOUS
     jobs = Base.metadata.tables["background_jobs"]
     runs = Base.metadata.tables["background_job_runs"]

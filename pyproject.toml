@@ -16,6 +16,7 @@ dependencies = [
     "httpx>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
     "pypdf>=6.21.2,<7",
+    "pypdfium2>=5.14,<6",
     "Pillow>=13,<14",
     "simplejpeg>=1.9,<1.10",
     "numpy>=2.1,<3",

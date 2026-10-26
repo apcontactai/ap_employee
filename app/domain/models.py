@@ -1490,7 +1490,10 @@ class ExtractionField(Base):
         nullable=False,
         index=True,
     )
-    extraction_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    extraction_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True, index=True)
+    understanding_run_id: Mapped[UUID | None] = mapped_column(Uuid)
+    line_position: Mapped[int | None] = mapped_column(Integer)
+    candidate_status: Mapped[str | None] = mapped_column(String(24))
     field_name: Mapped[str] = mapped_column(String(128), nullable=False)
     value_state: Mapped[ExtractionFieldValueState] = mapped_column(
         Enum(
@@ -1539,9 +1542,16 @@ class ExtractionField(Base):
             ondelete="RESTRICT",
             name="fk_extraction_fields_attempt_organization",
         ),
+        ForeignKeyConstraint(["understanding_run_id","organization_id"],
+            ["document_understanding_attempts.run_id","document_understanding_attempts.organization_id"],
+            ondelete="RESTRICT",name="fk_field_understanding"),
+        CheckConstraint("(extraction_id IS NOT NULL AND understanding_run_id IS NULL AND line_position IS NULL AND candidate_status IS NULL) OR (extraction_id IS NULL AND understanding_run_id IS NOT NULL AND candidate_status IS NOT NULL AND (line_position IS NULL OR line_position BETWEEN 1 AND 200))",name="ck_field_parent"),
+        Index('uq_understanding_field','understanding_run_id',text('coalesce(line_position,0)'),
+            'field_name','organization_id',unique=True,
+            postgresql_where=text('understanding_run_id IS NOT NULL'),sqlite_where=text('understanding_run_id IS NOT NULL')),
         CheckConstraint(
-            "field_name IN ('vendor_name', 'invoice_number', 'invoice_date', "
-            "'currency', 'subtotal', 'tax', 'total')",
+            "(extraction_id IS NOT NULL AND field_name IN ('vendor_name','invoice_number','invoice_date','currency','subtotal','tax','total')) OR "
+            "(understanding_run_id IS NOT NULL AND ((line_position IS NULL AND field_name IN ('invoice_number','invoice_date','vendor_name','supplier_gstin','buyer_name','buyer_gstin','document_type','po_reference','currency','subtotal','discount','freight','other_charges','taxable_value','cgst','sgst','igst','cess','rounding','tax','total','payment_terms','due_date','bank_details','hsn_sac','irn','place_of_supply')) OR (line_position IS NOT NULL AND field_name IN ('description','item_reference','hsn_sac','quantity','unit','unit_price','discount','taxable_value','tax_rate','tax','total','po_reference'))))",
             name="ck_extraction_fields_supported_name",
         ),
         CheckConstraint(
@@ -2645,3 +2655,4 @@ from app.domain import controlled_failure  # noqa: E402,F401
 from app.domain import controlled_outbox  # noqa: E402,F401
 from app.domain import intake  # noqa: E402,F401
 from app.domain import document_security  # noqa: E402,F401
+from app.domain import document_understanding  # noqa: E402,F401

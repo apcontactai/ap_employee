@@ -3,7 +3,7 @@ from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter,Depends,HTTPException
+from fastapi import APIRouter,Depends,HTTPException,Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,22 @@ from app.storage.base import DocumentStorage
 from app.storage.dependencies import get_document_storage
 
 router=APIRouter(prefix='/organizations/{organization_id}/documents',tags=['documents'])
+
+
+@router.get('/{document_id}/understanding')
+def document_understanding(organization_id:UUID,document_id:UUID,response:Response,
+    tenant:Annotated[TenantContext,Depends(require_permissions(P.DOCUMENT_READ))],db:Session=Depends(get_db)):
+    from app.services.document_understanding_read import read_understanding
+    response.headers.update({'Cache-Control':'private, no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
+    try:return read_understanding(db,tenant=tenant,document_id=document_id)
+    except ResourceNotFoundError:
+        db.rollback();raise HTTPException(404,'Document unavailable.') from None
+    except DocumentNotReleasedError:
+        db.rollback();raise HTTPException(409,'DOCUMENT_NOT_RELEASED') from None
+    except AuthorizationDeniedError:
+        db.rollback();raise HTTPException(403,'Operation is not authorized.') from None
+    except Exception:
+        db.rollback();raise HTTPException(503,'DOCUMENT_UNDERSTANDING_UNAVAILABLE') from None
 
 
 class DocumentResponse(StreamingResponse):

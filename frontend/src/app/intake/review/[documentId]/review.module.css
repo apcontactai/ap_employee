@@ -1,0 +1,19 @@
+.workspace { max-width: 1500px; }
+.workspace button { margin: .4rem .5rem .4rem 0; padding: .55rem .8rem; cursor: pointer; }
+.workspace button:disabled { cursor: default; opacity: .5; }
+.workspace label { display: block; margin: .65rem 0; }
+.workspace input:not([type="checkbox"]), .workspace select, .workspace textarea { display: block; width: 100%; max-width: 42rem; padding: .55rem; border: 1px solid #bac5d3; border-radius: .3rem; }
+.workspace input[type="checkbox"] { margin-right: .5rem; }
+.workspace fieldset { border: 1px solid #ced6e0; border-radius: .4rem; padding: 1rem; margin: 1rem 0; }
+.columns { display: grid; grid-template-columns: minmax(300px, .9fr) minmax(360px, 1.1fr); gap: 2rem; align-items: start; }
+.source { position: sticky; top: 1rem; }
+.source iframe { width: 100%; min-height: 70vh; background: #eef1f5; border: 1px solid #bac5d3; }
+.field { border-bottom: 1px solid #e0e6ee; padding: .7rem 0 1rem; }
+.field small { display: block; color: #475569; margin: .35rem 0; overflow-wrap: anywhere; }
+.line { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+.line > label { grid-column: 1 / -1; }
+.actions, .notice, .receipt { padding: 1rem; border: 1px solid #b8c6d7; margin: 1rem 0; border-radius: .4rem; }
+.notice { background: #fff8e8; }
+.receipt { background: #ecf8f1; }
+.workspace pre { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width: 1000px) { .columns { grid-template-columns: 1fr; } .source { position: static; } }

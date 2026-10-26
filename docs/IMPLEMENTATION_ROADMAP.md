@@ -749,6 +749,14 @@ M4 — Production Intake & Document Intelligence
 
 Build reliable AP document intake and understanding across supported channels.
 
+Current source checkpoint (2026-10-26): Slices 1-3 remain ACCEPTED / CLOSED.
+Slice 4 trusted human review/promotion is ACCEPTED / CLOSED at
+`0031_trusted_review_promotion`. Independent acceptance is PASS; F1/F2 are CLOSED.
+The repository is ready for Slice 5 in a separate task. Slices 5-6
+remain NOT STARTED; M4 remains INCOMPLETE. Primary remains expected at 0027;
+0028-0031 are undeployed. See `M4_REVIEW_OPERATIONS.md` for the implemented
+human boundary, amount-consistency applicability and validation record.
+
 48. Web Upload
 
 Productionize web upload with:

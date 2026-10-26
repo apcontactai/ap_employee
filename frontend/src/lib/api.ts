@@ -227,7 +227,7 @@ function organizationRequestPath(
   const hasTraversal = pathname
     .split("/")
     .some((segment) => segment === "." || segment === "..");
-  const isSupportedResource = ["/invoices", "/vendors", "/intake-submissions", "/documents"].some(
+  const isSupportedResource = ["/invoices", "/vendors", "/intake-submissions", "/documents", "/document-reviews"].some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 

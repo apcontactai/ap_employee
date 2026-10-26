@@ -15,6 +15,10 @@ class DurableAuditWriteError(RuntimeError):
 
 
 _MATERIAL_ACTION_SPECS = {
+    "document.review": ("document", (PermissionCode.DOCUMENT_READ.value, PermissionCode.INVOICE_CORRECT.value)),
+    "document.promote": ("document", (PermissionCode.DOCUMENT_READ.value, PermissionCode.INVOICE_CORRECT.value)),
+    "document.promote_create": ("document", (PermissionCode.DOCUMENT_READ.value, PermissionCode.INVOICE_CORRECT.value, PermissionCode.INVOICE_CREATE.value)),
+    "document.promote_existing": ("document", (PermissionCode.DOCUMENT_READ.value, PermissionCode.INVOICE_CORRECT.value, PermissionCode.INVOICE_READ.value)),
     "invoice.approve": ("invoice", (PermissionCode.APPROVAL_DECIDE.value,)),
     "invoice.complete": ("invoice", (PermissionCode.INVOICE_COMPLETE.value,)),
     "invoice.correct": ("invoice", (PermissionCode.INVOICE_CORRECT.value,)),

@@ -8,15 +8,16 @@ Purpose: Record what the repository actually implements today, what is partial, 
 
 Latest milestone status (2026-10-26): **M3 CLOSED; M4 is the current milestone**.
 **M4 Slice 1 CLOSED. M4 Slice 2 ACCEPTED / CLOSED. M4 Slice 3 ACCEPTED / CLOSED;
-F1-F4 CLOSED. M4 Slice 4 NOT STARTED.** Source head is
-0030_document_understanding. Primary remains expected at the accepted deployed
-revision 0027_controlled_internal_outbox; 0028, 0029 and 0030 remain undeployed.
-Primary was not connected to during Slice 3 implementation or validation.
+F1-F4 CLOSED. M4 Slice 4 ACCEPTED / CLOSED; Slice 4 F1/F2 CLOSED.** Source head is
+0031_trusted_review_promotion. Primary remains expected at the accepted deployed
+revision 0027_controlled_internal_outbox; 0028-0031 remain undeployed.
+Primary was not connected to during Slice 4 implementation or validation.
 Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; no worker,
 maintenance, scanning or understanding process has been launched on primary.
 Runtime activation requires a separate authorized operational step. M4 remains
-INCOMPLETE. Slice 4 review/promotion and Slices 5-6 have not started.
-Next: M4 Slice 4 - Trusted Review and Promotion. No Slice 4 work is included in closure.
+INCOMPLETE. M4 Slices 1-4 are CLOSED; Slice 5 is NOT STARTED. Slice 6 is not started.
+Independent Slice 4 acceptance is PASS; F1/F2 are closed. Next: M4 Slice 5 -
+Supported Email and Machine Integration Intake, in a separate authorized task.
 Historical entries below retain their status at the time recorded; the latest
 implementation checkpoint records the current state.
 
@@ -4498,3 +4499,182 @@ This is a whitespace-only closure hygiene note, not a Slice 3 acceptance blocker
 No Slice 4 work is performed. The repository is ready for
 **M4 Slice 4 - Trusted Review and Promotion**
 after the accepted tree and closure documentation are committed and pushed.
+
+M4 Slice 4 - implementation checkpoint (2026-10-26)
+
+**IMPLEMENTED / INDEPENDENT REVIEW PENDING; not accepted.** M4 Slices 1-3
+remain CLOSED, Slice 5 has not started, and M4 remains INCOMPLETE. Source head is
+`0031_trusted_review_promotion` with exact parent `0030_document_understanding`.
+Primary remains expected at `0027_controlled_internal_outbox`; 0028-0031 have
+not been deployed there. Primary was never connected to or changed for this work.
+
+The human review head, immutable revisions and immutable promotion receipts
+preserve Document -> machine attempt/candidate/evidence -> human review ->
+authoritative InvoiceVersion/line provenance. A deliberate human command creates
+the first Invoice/Version 1 only inside its successful transaction. An eligible
+reopen uses the current version as baseline and a later promotion appends N+1 to
+the fixed Invoice identity. Every selected machine line has an explicit outcome;
+human assertions and source citations never alter machine evidence. Source
+references and exact fact/line mappings have independent PostgreSQL guards.
+Optional printed facts remain nullable; bank candidates remain non-authoritative.
+The document-review arithmetic check applies only when subtotal, aggregate tax
+and total are resolved and no other amount component is present or uncertain.
+Otherwise composition is recorded as not deterministically verified. Existing
+M2 arithmetic and version copy behavior remain in force on their existing paths.
+
+The review/promote API and accountant workspace are implemented with human RBAC,
+tenant/entity scope, current release, strong review and Invoice tokens, bounded
+requests/responses, private/no-store responses, idempotency and a durable receipt
+for lost acknowledgements. Three new tenant tables have FORCE RLS, narrow API
+grants and no worker grants. The database generates each new InvoiceVersion
+transaction marker and seals its line snapshot after the creating transaction.
+Canonical DocumentLink creation requires the matching same-transaction promotion
+and current security release. No promotion BackgroundJob, worker role, automatic
+AP action, approval/payment control or domain-event dispatcher was added. The
+focused contract is documented in `M4_REVIEW_OPERATIONS.md`.
+
+Final focused collection: **120 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected** (4 static and 116 real PostgreSQL cases), including real local
+PDF understanding through review/promotion, races on distinct backends,
+process death and lost acknowledgement, rollback, direct DML, line seal,
+RLS/authority contamination, existing M2 copy, classification, citations,
+machine-line completeness and conservative amount composition. Affected
+regression collection: **1,931 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected**, with isolated real HTTPS storage, scanner and OCR integrations.
+That broad run preceded a final, Slice-4-only tightening of arithmetic
+applicability; the final 120-case focused run used and verified the tightened SQL.
+Frontend: **44 passed**, TypeScript, ESLint and optimized Next.js build passed.
+Python AST for 27 changed files, safe imports, `pip check`, single Alembic head,
+credential/artifact scan and `git diff --check` passed. Existing dependency
+warnings remain; no native browser interaction or production launch is claimed.
+
+All seven TEST identities were live-verified before mutation and at completion:
+localhost:5433 / `ap_employee_test` / PostgreSQL 17.11 / UTF8 with the expected
+distinct roles. Teardown left zero public application tables and no Alembic
+marker. All 21 accepted 0023-0030 migration/SQL files retain their captured
+raw SHA256 and accepted Git content. New 0031 source SHA256 values are:
+`c792611de68001cc2cfa8deaff87c131f7d0550e524060f29c9e3707e67fb114`
+(migration), `ea9233552b2450cd3dc3e65157faf32aa7bd0cf60ed89b9b3dcff8fdb580b67d`
+(upgrade SQL), and `69db35d567f9423afa5c4526b7f9ffd1dafbb49d84b59422225c33753b10b107`
+(downgrade SQL). Implementation remains uncommitted and unstaged for fresh
+independent review. Primary migration and runtime activation require separate
+authorization; Slice 4 is not accepted by this implementation checkpoint.
+
+M4 Slice 4 - F1/F2 same acceptance gate remediation (2026-10-26)
+
+Independent acceptance reported BLOCKED for two findings: F1 authoritative
+line-set completeness after early constraint execution, and F2 the selected
+existing-Invoice workspace token. **Both remediations are IMPLEMENTED / SAME
+REVIEWER RECHECK PENDING. Slice 4 is not accepted.** Earlier implementation
+counts and hashes above remain historical. M4 remains incomplete and Slice 5
+has not started. No repository closure, commit, push or primary deployment occurs.
+
+F1: 0031 now installs review_line_complete on every InvoiceLineVersion INSERT.
+For review-sourced versions it queues the existing consequence guard, which
+compares the exact ordered authoritative line IDs/positions with the immutable
+promotion mapping. The receipt guard already proves its included review-line
+identities, scope and facts. A later line insertion revalidates membership even
+after SET CONSTRAINTS ALL IMMEDIATE drained the earlier events. An unmapped extra
+line fails at INSERT when checks remain immediate; deferring that new event again
+makes COMMIT fail. Invalid line sets never persist. Missing, extra, duplicate and
+wrong-reviewed-identity cases fail. Normal and forced-immediate valid transactions,
+including legitimate final mapped lines assembled before consequence completion,
+pass. Existing UPDATE/DELETE and post-commit/legacy-NULL line sealing remain.
+Direct entry, human correction and extraction-based M2 versions do not require a
+review receipt. Downgrade removes the new trigger and retains populated refusal.
+
+F2: the authorized review projection returns the selected target Invoice ID,
+row-version token and current version even while head.invoice_id is NULL. The
+workspace retains and submits that server token through save and confirmation.
+Missing existing-target token returns 428; wrong/stale token or stale authoritative
+baseline returns 412. Reload alone never silently replaces the reviewed baseline.
+An explicit unbound-target reconciliation uses the existing reopen operation to
+append a current-authority baseline revision, checking review and Invoice tokens
+and retaining local edits for reference. The head remains unbound until successful
+promotion. Existing membership, permissions, organization, legal-entity, lifecycle,
+idempotency and immutable-history controls remain. New-Invoice promotion requires
+no existing-target token. No new PostgreSQL role, worker authority or dependency
+was added. See M4_REVIEW_OPERATIONS.md for the database and test procedure.
+
+Final complete Slice 4 collection: **139 passed / 0 failed / 0 errors / 0 skipped /
+0 deselected** (135 real PostgreSQL cases and 4 static contracts). It includes
+the raw restricted-runtime SET CONSTRAINTS ordering matrix, exact bypass,
+commit-time requeue, mapping/line sealing, fresh upgrade/empty downgrade/re-upgrade,
+populated refusal, promotion faults, concurrency, lost acknowledgement, canonical
+linking, RLS/contamination and selected-target API behavior. Preliminary targeted
+runs are not added to this final count. Relevant M2/API regression selection:
+**229 passed**. Relevant M3/Slice 1-3 selection: **409 passed**, including isolated
+real HTTPS storage/scanner and local OCR integrations. Both regression collections
+had zero failures, errors, skips and deselections. The earlier 1,931-case result is
+historical and was not repeated for these scoped changes.
+
+Frontend: **46 library tests and 3 actual workspace browser tests passed**.
+Headless Chrome exercised the optimized Next workspace with a scoped synthetic
+API: existing target/server token/N+1 receipt; stale target/local edits/reload and
+explicit reconciliation; new Invoice without existing token. The separate real
+PostgreSQL/API cases prove the backend contract. TypeScript, ESLint and optimized
+Next.js build passed. AST for 27 changed Python files, safe imports, pip check,
+credential/artifact/whitespace scans, git diff --check and single Alembic head
+passed. Existing dependency warnings remain; no production launch is claimed.
+
+All seven test identities were verified before mutation and again after final
+teardown: localhost:5433 / ap_employee_test / PostgreSQL 17.11 / UTF8 with exact
+expected roles. The public application schema is empty and the Alembic marker is
+absent. All 21 accepted 0023-0030 migration/SQL fingerprints remain unchanged.
+Source remains 0031, with no 0032. New 0031 SHA256:
+`c792611de68001cc2cfa8deaff87c131f7d0550e524060f29c9e3707e67fb114`
+(migration), `919fbf563b33c088c4563d4bc607b438a399f34f8d0496da1939543be60a3e6e`
+(upgrade SQL), `75712bf713b9c4d526d4b8e81a9896ed8d82dd52d16f85ffb9f515f2fd2a657c`
+(downgrade SQL). All implementation/remediation work remains unstaged,
+uncommitted and unpushed at the original HEAD. Primary was never connected to or
+mutated; it remains expected at 0027, with 0028-0031 undeployed. The corrected
+uncommitted tree is ready for the SAME Astra reviewer's recheck.
+
+M4 Slice 4 - final independent acceptance and mechanical repository closure (2026-10-26)
+
+**M4 SLICE 4 INDEPENDENT ACCEPTANCE: PASS. Slice 4 ACCEPTED / CLOSED.
+F1 CLOSED. F2 CLOSED.** M4 Slices 1-3 remain CLOSED. Slice 5 is NOT STARTED;
+M4 overall remains INCOMPLETE. Earlier pending/blocked entries retain their
+historical status; this entry records the same independent Astra reviewer's
+final acceptance and the mechanical closure of that accepted tree.
+
+Accepted Slice 4 provides immutable human review revisions, explicit human-only
+promotion, human assertions without fabricated machine evidence, classification
+review, line inclusion/exclusion and human-added lines. One source Document has
+one promoted Invoice identity. The first Invoice is created only during successful
+promotion, together with authoritative InvoiceVersion/InvoiceLineVersion rows,
+canonical DocumentLink, immutable receipt, audit and current pointers. Line
+sealing and exact final mapping remain enforced under immediate/deferred
+constraint timing. Concurrency tokens, idempotency and lost-ack recovery protect
+retries and competing changes. Deliberate existing-Invoice selection supplies the
+server-authoritative token for N+1 promotion, with missing-token 428, stale/wrong
+token 412 and explicit baseline reconciliation. F1 authoritative line completeness
+and F2 existing-Invoice token propagation are independently confirmed CLOSED.
+
+Final independent recheck evidence: **44 selected automated cases passed
+(42 PostgreSQL and 2 static), plus 4 independent database probes**. The reviewer
+also confirmed **46 frontend library tests**, TypeScript, ESLint and optimized
+Next.js build PASS. F1/F2 interaction, mapping exactness, constraint timing, line
+sealing, M2 compatibility, existing-Invoice N+1 promotion and explicit reconciliation
+passed with no remediation-induced blocker. All seven TEST identities were
+verified; the disposable schema was left empty and primary was never contacted.
+These are reviewer-reported acceptance results, not fresh closure executions.
+
+Non-blocking qualifications remain: existing dependency warnings; the final
+reviewer did not independently rerun the broader historical collections; browser
+workspace tests use a synthetic API boundary while backend promotion correctness
+was independently proven with PostgreSQL. The implementation-side 139 focused,
+229 M2/API, 409 M3/Slice 1-3 and earlier 1,931-case results remain separately
+recorded historical evidence and are not added to the final independent count.
+
+Mechanical closure changes only acceptance/status documentation. Accepted
+executable implementation, frontend behavior, tests, RLS/ACL and authority logic
+remain unchanged. Closure uses lightweight parse/import, single-head, migration
+fingerprint, credential/artifact and diff checks; it does not rerun acceptance.
+All 21 accepted 0023-0030 migration/SQL fingerprints and the three final 0031
+fingerprints remain unchanged. Source head remains **0031_trusted_review_promotion**
+with no 0032. Primary remains expected at **0027_controlled_internal_outbox**;
+**0028-0031 remain undeployed**. Primary is neither connected to nor mutated during
+closure. The accepted Slice 4 tree is packaged with commit message
+`Complete M4 Slice 4 trusted review and promotion` for repository closure.
+No Slice 5 implementation or primary deployment is part of this task.

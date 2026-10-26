@@ -77,6 +77,7 @@ from app.services.vendor import create_vendor
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
 PROTECTED_TABLES = {
+    "document_reviews", "document_review_revisions", "document_promotions",
     "document_understanding_requests", "document_understanding_attempts", "document_understanding_state",
     "document_scan_requests", "document_security_assessments", "document_security_state",
     "intake_submissions", "intake_attachments", "intake_stored_objects", "document_content_identities",
@@ -275,7 +276,9 @@ def test_live_role_is_not_superuser_or_bypassrls(postgresql_engine, pg_tenants):
                 "AND qual IS NOT NULL AND with_check IS NOT NULL"
             )
         )
-        assert policy_count == len(PROTECTED_TABLES - {"document_understanding_requests", "document_understanding_attempts", "document_understanding_state", "service_identities", "controlled_step_executions", "controlled_outbox", "document_scan_requests", "document_security_assessments", "document_security_state"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        assert policy_count == len(PROTECTED_TABLES - {"document_reviews", "document_review_revisions", "document_promotions", "document_understanding_requests", "document_understanding_attempts", "document_understanding_state", "service_identities", "controlled_step_executions", "controlled_outbox", "document_scan_requests", "document_security_assessments", "document_security_state"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        for table in ("document_reviews", "document_review_revisions", "document_promotions"):
+            assert set(connection.scalars(text("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename=:table"), {"table": table})) == {"review_tenant"}
         assert connection.scalar(text("SELECT count(*) FROM pg_policies WHERE tablename IN ('document_scan_requests','document_security_assessments','document_security_state')")) == 21
         for table in ('document_understanding_requests','document_understanding_attempts','document_understanding_state'):
             assert set(connection.scalars(text('SELECT policyname FROM pg_policies WHERE schemaname=\'public\' AND tablename=:table'),dict(table=table)))=={
@@ -510,7 +513,8 @@ def test_concurrent_corrections_serialize_and_history_remains_append_only(
 ):
     with pg_session_factory() as db:
         establish_validated_tenant_context(db, pg_tenants.organization_a)
-        invoice = create_invoice(
+        # Initial line snapshots must be assembled before their version commits.
+        invoice = invoice_service._create_invoice_records(
             db,
             organization_id=pg_tenants.organization_a,
             actor_user_id=pg_tenants.user_a,
@@ -668,6 +672,10 @@ def test_concurrent_corrections_serialize_and_history_remains_append_only(
         concurrent_engine.dispose()
         with pg_session_factory.begin() as db:
             establish_validated_tenant_context(db, pg_tenants.organization_a)
+            # Owner-only cleanup of disposable synthetic fixtures, after the
+            # actual runtime immutability assertions have completed.
+            db.execute(text("ALTER TABLE invoice_versions DISABLE TRIGGER USER"))
+            db.execute(text("ALTER TABLE invoice_line_versions DISABLE TRIGGER USER"))
             db.execute(
                 update(Invoice)
                 .where(Invoice.id == invoice_id)
@@ -693,6 +701,8 @@ def test_concurrent_corrections_serialize_and_history_remains_append_only(
                 )
             )
             db.execute(delete(Invoice).where(Invoice.id == invoice_id))
+            db.execute(text("ALTER TABLE invoice_versions ENABLE TRIGGER USER"))
+            db.execute(text("ALTER TABLE invoice_line_versions ENABLE TRIGGER USER"))
 
 
 def _seed_pg_promotion(pg_session_factory, pg_tenants, *, suffix: str):
@@ -828,6 +838,8 @@ def _cleanup_pg_promotion(
 ) -> None:
     with pg_session_factory.begin() as db:
         establish_validated_tenant_context(db, pg_tenants.organization_a)
+        db.execute(text("ALTER TABLE invoice_versions DISABLE TRIGGER USER"))
+        db.execute(text("ALTER TABLE invoice_line_versions DISABLE TRIGGER USER"))
         db.execute(
             update(Invoice)
             .where(Invoice.id == invoice_id)
@@ -842,6 +854,8 @@ def _cleanup_pg_promotion(
             )
         )
         db.execute(delete(InvoiceVersion).where(InvoiceVersion.invoice_id == invoice_id))
+        db.execute(text("ALTER TABLE invoice_versions ENABLE TRIGGER USER"))
+        db.execute(text("ALTER TABLE invoice_line_versions ENABLE TRIGGER USER"))
         db.execute(text("ALTER TABLE extraction_fields DISABLE TRIGGER USER"))
         db.execute(text("ALTER TABLE invoice_extractions DISABLE TRIGGER USER"))
         db.execute(

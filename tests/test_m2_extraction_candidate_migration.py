@@ -277,7 +277,7 @@ def migrated_extraction_database() -> tuple[Engine, LegacyExtractionData]:
 
 def test_source_chain_has_immutable_extraction_head():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0030_document_understanding"]
+    assert script.get_heads() == ["0031_trusted_review_promotion"]
     assert (
         script.get_revision("0016_m2_immutable_extraction_attempts").down_revision
         == "0015_m2_document_evidence"

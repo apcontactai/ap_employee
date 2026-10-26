@@ -5,7 +5,7 @@ from app.domain.models import BackgroundJob,ExtractionField,EvidenceAnchor
 from app.services.document_retrieval import _authorize
 
 
-def read_understanding(db,*,tenant,document_id):
+def read_understanding(db,*,tenant,document_id,attempt_id=None):
     # Same human permission, tenant, release and linked Invoice/entity controls
     # as document retrieval. No contents, keys, confidence or raw provider dump.
     _authorize(db,tenant,document_id)
@@ -20,6 +20,9 @@ def read_understanding(db,*,tenant,document_id):
         next_attempt_at=job.run_after.isoformat() if job.status.value in ('PENDING','RETRY') else None)
     if state is None:return base
     attempt=db.scalar(select(Attempt).where(Attempt.run_id==state.attempt_run_id,Attempt.organization_id==tenant.organization_id))
+    if attempt_id is not None:
+        attempt=db.scalar(select(Attempt).where(Attempt.run_id==attempt_id,Attempt.organization_id==tenant.organization_id,Attempt.document_id==document_id))
+        if attempt is None:raise ValueError('UNDERSTANDING_ATTEMPT_UNAVAILABLE')
     base.update(classification=attempt.classification,problem=attempt.code,
         processing_state=job.status.value if job.status.value in ('RETRY','DEAD_LETTER') else attempt.outcome,
         last_attempt_outcome=attempt.outcome,
@@ -36,7 +39,7 @@ def read_understanding(db,*,tenant,document_id):
         text=e.source_text,location=e.location_json))
     rows={}
     for f in fields:
-        value=dict(name=f.field_name,status=f.candidate_status,raw=f.raw_value_json,value=f.normalized_value_json,evidence=evidence.get(f.id,[]))
+        value=dict(id=str(f.id),name=f.field_name,status=f.candidate_status,raw=f.raw_value_json,value=f.normalized_value_json,evidence=evidence.get(f.id,[]))
         if f.line_position is None:base['headers'].append(value)
         else:rows.setdefault(f.line_position,[]).append(value)
     base['lines']=[dict(position=n,fields=values) for n,values in sorted(rows.items())]

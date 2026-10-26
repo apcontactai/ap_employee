@@ -1,0 +1,42 @@
+DROP TRIGGER intake_quarantine_link ON public.document_links;
+CREATE TRIGGER intake_quarantine_link BEFORE INSERT ON public.document_links FOR EACH ROW EXECUTE FUNCTION public.guard_intake_history();
+DROP TRIGGER review_invoice_pointer ON public.invoices;
+DROP TRIGGER review_version_complete ON public.invoice_versions;
+DROP TRIGGER review_line_complete ON public.invoice_line_versions;
+DROP TRIGGER promotion_complete ON public.document_promotions;
+DROP TRIGGER invoice_line_seal ON public.invoice_line_versions;
+DROP TRIGGER invoice_version_seal ON public.invoice_versions;
+DROP TRIGGER promotion_history ON public.document_promotions;
+DROP TRIGGER review_head_transition ON public.document_reviews;
+DROP TRIGGER review_revision_history ON public.document_review_revisions;
+DROP TRIGGER review_revision_complete ON public.document_review_revisions;
+DROP FUNCTION public.review_revision_complete();
+DROP FUNCTION public.review_document_link_guard();
+DROP FUNCTION public.review_consequence_guard();
+DROP FUNCTION public.review_promotion_guard();
+DROP FUNCTION public.review_fact_matches(jsonb,text,text);
+DROP FUNCTION public.review_line_seal();
+DROP FUNCTION public.review_version_seal();
+DROP FUNCTION public.review_head_guard();
+DROP FUNCTION public.review_history_guard();
+DROP FUNCTION public.review_readiness(jsonb,text);
+DROP FUNCTION public.review_value_problem(text,jsonb,boolean);
+DROP FUNCTION public.review_validate_snapshot(public.document_review_revisions);
+DROP FUNCTION public.review_validate_value(jsonb,text,integer,uuid,uuid,uuid,uuid,uuid);
+DROP FUNCTION public.review_keys(jsonb,text[]);
+DROP FUNCTION public.review_line_columns();
+DROP FUNCTION public.review_header_columns();
+DROP FUNCTION public.review_released(uuid,uuid);
+DROP FUNCTION public.review_authorize(uuid,uuid,uuid,text[],uuid);
+DROP FUNCTION public.review_runtime();
+DROP FUNCTION public.review_canonical(jsonb);
+ALTER TABLE public.invoice_versions DROP CONSTRAINT fk_invoice_version_review_revision;
+ALTER TABLE public.invoice_versions DROP CONSTRAINT ck_invoice_versions_promotion_provenance;
+ALTER TABLE public.invoice_versions ADD CONSTRAINT ck_invoice_versions_promotion_provenance CHECK(
+ (origin='PROMOTION' AND source_extraction_id IS NOT NULL AND supersedes_version_id IS NOT NULL
+ AND created_by_actor_type='HUMAN' AND created_by_user_id IS NOT NULL AND reason IS NOT NULL AND source_recorded_at IS NULL)
+ OR (origin<>'PROMOTION' AND source_extraction_id IS NULL));
+ALTER TABLE public.document_reviews DROP CONSTRAINT fk_review_current_revision;
+DROP TABLE public.document_promotions;
+DROP TABLE public.document_review_revisions;
+DROP TABLE public.document_reviews;

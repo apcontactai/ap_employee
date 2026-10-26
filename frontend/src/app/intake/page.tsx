@@ -6,6 +6,7 @@ import { useAuth, useOrganizationApi } from "../AuthProvider";
 import { ApiError } from "../../lib/api";
 import { canDownload, scanProgress, type SecurityAttachment } from "../../lib/document-security";
 import Understanding from "./Understanding";
+import ReviewQueue from "./ReviewQueue";
 
 type Receipt = { id: string; attachments: SecurityAttachment[] };
 
@@ -54,6 +55,7 @@ function SecurityReceipt() {
   return <AppShell title="Document security" active="intake">
     <main className="page-content">
       <h1>Document security</h1>
+      <ReviewQueue />
       <p>Check an intake receipt. Documents remain quarantined until a security scan permits retrieval.</p>
       <form onSubmit={refresh}>
         <label htmlFor="receipt">Intake receipt ID</label>{" "}

@@ -32,6 +32,7 @@ from app.domain.models import (
     Vendor,
 )
 from app.domain.permissions import PermissionCode as P
+from app.domain.review_facts import PRINTED_HEADER_COLUMNS
 from app.services.errors import (
     AuthoritativeInvoiceStateError,
     CandidatePromotionError,
@@ -101,6 +102,29 @@ def create_invoice(
     tax: Decimal | None,
     total: Decimal | None,
 ) -> Invoice:
+    try:
+        invoice = _create_invoice_records(db, organization_id=organization_id,
+            actor_user_id=actor_user_id, vendor_id=vendor_id, invoice_number=invoice_number,
+            invoice_date=invoice_date, currency=currency, subtotal=subtotal, tax=tax, total=total)
+        db.commit()
+        db.refresh(invoice)
+        return invoice
+    except Exception:
+        db.rollback()
+        raise
+
+
+def _create_invoice_records(
+    db: Session, *, organization_id: UUID, actor_user_id: UUID, vendor_id: UUID,
+    invoice_number: str | None, invoice_date: date | None, currency: str | None,
+    subtotal: Decimal | None, tax: Decimal | None, total: Decimal | None,
+) -> Invoice:
+    """Build direct-entry Version 1 without committing its line snapshot.
+
+    The public use case retains commit/rollback ownership. Callers assembling
+    initial lines must finish that same transaction before the version seals.
+    Document promotion has its own human consequence and does not call this.
+    """
     _require_vendor(
         db,
         organization_id=organization_id,
@@ -110,64 +134,57 @@ def create_invoice(
     normalized_invoice_number = invoice_number.strip() if invoice_number else None
     normalized_currency = currency.strip().upper() if currency else None
 
-    try:
-        # The legacy business-fact columns are populated only because the
-        # current physical schema still requires/supports them. Version 1 is
-        # the authoritative application record from this point onward.
-        invoice = Invoice(
-            organization_id=organization_id,
-            vendor_id=vendor_id,
-            invoice_number=normalized_invoice_number,
-            invoice_date=invoice_date,
-            currency=normalized_currency,
-            subtotal=subtotal,
-            tax=tax,
-            total=total,
-            status=InvoiceStatus.RECEIVED,
-        )
+    # The legacy business-fact columns are populated only because the
+    # current physical schema still requires/supports them. Version 1 is
+    # the authoritative application record from this point onward.
+    invoice = Invoice(
+        organization_id=organization_id,
+        vendor_id=vendor_id,
+        invoice_number=normalized_invoice_number,
+        invoice_date=invoice_date,
+        currency=normalized_currency,
+        subtotal=subtotal,
+        tax=tax,
+        total=total,
+        status=InvoiceStatus.RECEIVED,
+    )
 
-        db.add(invoice)
-        db.flush()
+    db.add(invoice)
+    db.flush()
 
-        initial_version = InvoiceVersion(
-            organization_id=organization_id,
-            invoice_id=invoice.id,
-            version_number=1,
-            supersedes_version_id=None,
-            origin="DIRECT_ENTRY",
-            vendor_id=vendor_id,
-            invoice_number=normalized_invoice_number,
-            invoice_date=invoice_date,
-            currency=normalized_currency,
-            subtotal=subtotal,
-            tax=tax,
-            total=total,
-            source_recorded_at=None,
-            created_by_actor_type="HUMAN",
-            created_by_user_id=actor_user_id,
-            reason=None,
-        )
-        db.add(initial_version)
-        db.flush()
+    initial_version = InvoiceVersion(
+        organization_id=organization_id,
+        invoice_id=invoice.id,
+        version_number=1,
+        supersedes_version_id=None,
+        origin="DIRECT_ENTRY",
+        vendor_id=vendor_id,
+        invoice_number=normalized_invoice_number,
+        invoice_date=invoice_date,
+        currency=normalized_currency,
+        subtotal=subtotal,
+        tax=tax,
+        total=total,
+        source_recorded_at=None,
+        created_by_actor_type="HUMAN",
+        created_by_user_id=actor_user_id,
+        reason=None,
+    )
+    db.add(initial_version)
+    db.flush()
 
-        invoice.current_version_id = initial_version.id
+    invoice.current_version_id = initial_version.id
 
-        record_audit_event(
-            db,
-            organization_id=organization_id,
-            actor_user_id=actor_user_id,
-            event_type="invoice.created",
-            entity_type="invoice",
-            entity_id=invoice.id,
-        )
+    record_audit_event(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        event_type="invoice.created",
+        entity_type="invoice",
+        entity_id=invoice.id,
+    )
 
-        db.commit()
-        db.refresh(invoice)
-
-        return invoice
-    except Exception:
-        db.rollback()
-        raise
+    return invoice
 
 
 def list_invoices(
@@ -435,6 +452,8 @@ def _copy_invoice_version_lines(
                 taxable_amount=line.taxable_amount,
                 tax_amount=line.tax_amount,
                 line_total=line.line_total,
+                tax_rate=line.tax_rate,
+                po_reference=line.po_reference,
             )
         )
 
@@ -547,6 +566,7 @@ def update_invoice_after_review(
             version_number=current_version.version_number + 1,
             supersedes_version_id=current_version.id,
             origin="HUMAN_CORRECTION",
+            **{name: getattr(current_version, name) for name in PRINTED_HEADER_COLUMNS},
             vendor_id=vendor_id,
             invoice_number=normalized_invoice_number,
             invoice_date=invoice_date,
@@ -752,6 +772,7 @@ def promote_extraction_candidate(
             version_number=current_version.version_number + 1,
             supersedes_version_id=current_version.id,
             origin="PROMOTION",
+            **{name: getattr(current_version, name) for name in PRINTED_HEADER_COLUMNS},
             vendor_id=current_version.vendor_id,
             invoice_number=proposed_values["invoice_number"],
             invoice_date=proposed_values["invoice_date"],

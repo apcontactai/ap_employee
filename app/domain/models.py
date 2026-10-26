@@ -703,6 +703,30 @@ class InvoiceVersion(Base):
         DateTime(timezone=True)
     )
     source_extraction_id: Mapped[UUID | None] = mapped_column(Uuid)
+    # Legacy/core readers do not fetch optional document facts they do not use.
+    # The complete group is loaded together by review/correction consumers.
+    source_review_revision_id: Mapped[UUID | None] = mapped_column(Uuid, unique=True, deferred=True, deferred_group="review_facts")
+    creation_transaction_id: Mapped[str | None] = mapped_column(FullTransactionId(), server_default=FetchedValue(), deferred=True, deferred_group="review_facts")
+    supplier_printed_name: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    supplier_printed_gstin: Mapped[str | None] = mapped_column(String(128), deferred=True, deferred_group="review_facts")
+    buyer_printed_name: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    buyer_printed_gstin: Mapped[str | None] = mapped_column(String(128), deferred=True, deferred_group="review_facts")
+    printed_document_type: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    po_reference: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    discount_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    freight_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    other_charges_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    taxable_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    cgst_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    sgst_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    igst_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    cess_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    rounding_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), deferred=True, deferred_group="review_facts")
+    payment_terms: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    due_date: Mapped[date | None] = mapped_column(Date, deferred=True, deferred_group="review_facts")
+    printed_hsn_sac: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    printed_irn: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
+    place_of_supply: Mapped[str | None] = mapped_column(String(400), deferred=True, deferred_group="review_facts")
     created_by_actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
     created_by_user_id: Mapped[UUID | None] = mapped_column(
         Uuid,
@@ -771,6 +795,9 @@ class InvoiceVersion(Base):
             "source_extraction_id",
             name="uq_invoice_versions_source_extraction_id",
         ),
+        ForeignKeyConstraint(["source_review_revision_id", "organization_id"],
+            ["document_review_revisions.id", "document_review_revisions.organization_id"],
+            ondelete="RESTRICT", name="fk_invoice_version_review_revision", use_alter=True),
         CheckConstraint(
             "version_number >= 1",
             name="ck_invoice_versions_number_positive",
@@ -808,13 +835,14 @@ class InvoiceVersion(Base):
             name="ck_invoice_versions_legacy_backfill_provenance",
         ),
         CheckConstraint(
-            "(origin = 'PROMOTION' AND source_extraction_id IS NOT NULL "
-            "AND supersedes_version_id IS NOT NULL "
+            "(origin = 'PROMOTION' AND ((source_extraction_id IS NOT NULL "
+            "AND source_review_revision_id IS NULL AND supersedes_version_id IS NOT NULL) "
+            "OR (source_extraction_id IS NULL AND source_review_revision_id IS NOT NULL)) "
             "AND created_by_actor_type = 'HUMAN' "
             "AND created_by_user_id IS NOT NULL "
             "AND reason IS NOT NULL "
             "AND source_recorded_at IS NULL) OR "
-            "(origin <> 'PROMOTION' AND source_extraction_id IS NULL)",
+            "(origin <> 'PROMOTION' AND source_extraction_id IS NULL AND source_review_revision_id IS NULL)",
             name="ck_invoice_versions_promotion_provenance",
         ),
         Index("ix_invoice_versions_organization_id", "organization_id"),
@@ -853,6 +881,8 @@ class InvoiceLineVersion(Base):
     taxable_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     line_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    po_reference: Mapped[str | None] = mapped_column(String(400))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -2656,3 +2686,4 @@ from app.domain import controlled_outbox  # noqa: E402,F401
 from app.domain import intake  # noqa: E402,F401
 from app.domain import document_security  # noqa: E402,F401
 from app.domain import document_understanding  # noqa: E402,F401
+from app.domain import document_review  # noqa: E402,F401

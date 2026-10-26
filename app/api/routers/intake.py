@@ -70,7 +70,8 @@ class IntakeBodyLimit:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         intake_path = path.endswith("/intake-submissions") or ("/invoices/" in path and path.endswith("/documents"))
-        if scope["type"] != "http" or scope.get("method") != "POST" or not intake_path:
+        review_path = "/documents/" in path and (path.endswith("/review") or "/review/" in path)
+        if scope["type"] != "http" or scope.get("method") not in {"POST", "PUT"} or not (intake_path or review_path):
             return await self.app(scope, receive, send)
         # Hard ceiling independent of caller headers; service enforces any
         # smaller configured byte limit on actual file contents.
@@ -80,8 +81,8 @@ class IntakeBodyLimit:
             nonlocal total
             message = await receive()
             total += len(message.get("body", b""))
-            if total > 51 * 1024 * 1024:
-                raise HTTPException(413, "INTAKE_SIZE_LIMIT")
+            if total > (1152 * 1024 if review_path else 51 * 1024 * 1024):
+                raise HTTPException(413, "REVIEW_TOO_LARGE" if review_path else "INTAKE_SIZE_LIMIT")
             return message
 
         return await self.app(scope, bounded_receive, send)

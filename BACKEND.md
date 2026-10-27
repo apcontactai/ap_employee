@@ -12,7 +12,8 @@ No cloud storage, AI provider, queue, or frontend is required. Document uploads 
 Set these environment variables as applicable:
 
 - `DATABASE_URL` — restricted application-runtime PostgreSQL SQLAlchemy URL, for example `postgresql+psycopg://<runtime-user>:<password>@localhost:5432/ap_employee`
-- `MIGRATION_DATABASE_URL` — dedicated schema/migration PostgreSQL SQLAlchemy URL required by Alembic, for example `postgresql+psycopg://<migration-user>:<password>@localhost:5432/ap_employee`; Alembic never falls back to `DATABASE_URL`
+- `MIGRATION_DATABASE_URL`: explicit migration-role configuration for guarded online Alembic; never inferred from application settings or `DATABASE_URL`
+- `MIGRATION_TARGET_MODE`: explicit `TEST` or deliberately authorized `PRIMARY`; no default. See `docs/PRIMARY_AUTHORITY_REMEDIATION.md` for exact identity/revision guards
 - `DOCUMENT_STORAGE_ROOT` — optional local directory for uploaded files; defaults to `data/documents`
 - `MAX_DOCUMENT_SIZE_BYTES` — optional maximum upload size; defaults to 20 MiB
 
@@ -32,8 +33,10 @@ UUID identifiers and does not require sequence privileges.
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 py -m pip install -e ".[dev]"
-$env:MIGRATION_DATABASE_URL = "postgresql+psycopg://<migration-user>:<password>@localhost:5432/ap_employee"
-alembic upgrade head
+# For a disposable test schema only, first supply all seven private TEST_* URLs.
+# This helper verifies them and launches a fresh sanitized TEST Alembic process.
+py -B scripts/run_test_migration.py upgrade 0032_review_runtime_authority
+# Application startup below assumes a separately authorized, verified schema.
 $env:DATABASE_URL = "postgresql+psycopg://<runtime-user>:<password>@localhost:5432/ap_employee"
 uvicorn app.main:app --reload
 ```
@@ -73,11 +76,20 @@ Organization and user provisioning are not API features of this increment. Creat
 ## Test suite
 
 ```powershell
-py -m pytest
+py -B scripts/run_authority_repair_tests.py --real-security -q
 ```
 
 Most tests use an explicitly isolated in-memory SQLite database to run quickly
 without a local PostgreSQL service. PostgreSQL-specific RLS tests run only when
 an explicit, safe `TEST_DATABASE_URL` identifies an empty disposable database;
-the test fixture supplies that already-validated URL to Alembic as
-`MIGRATION_DATABASE_URL` and never substitutes `DATABASE_URL`.
+the accepted runner requires all seven explicit TEST identities at loopback:5433 /
+`ap_employee_test`, verifies them read-only, and supplies fixed TEST configuration
+to a fresh subprocess. For the complete collection, configure the real OCR paths
+and isolated security-service prerequisites described in
+`docs/PRIMARY_AUTHORITY_REMEDIATION.md`. Older in-process runner entry points do
+not establish this new boundary by themselves. Never switch targets after import.
+
+Primary is postgres-owned and parked at 0031. Repair 0032 is independently
+ACCEPTED but NOT YET DEPLOYED. This quick-start authorizes no primary migration.
+Next: PRIMARY 0032 DEPLOYMENT PREFLIGHT. Review/promotion remains inactive until
+separately authorized deployment and verification; Slice 5 stays paused for 0033.

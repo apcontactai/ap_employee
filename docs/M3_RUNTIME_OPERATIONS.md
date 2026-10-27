@@ -130,15 +130,17 @@ The complete normal backend command, after this guard and safe test environment
 initialization, is:
 
 ```text
-python -m pytest -q --junitxml=data/validation/m3_final_backend.xml
+python -B scripts/run_authority_repair_tests.py --real-security -q
 ```
 
-Use APP_ENVIRONMENT=testing and the repository's SQLite unit/API configuration.
-Leave the deployment MIGRATION_DATABASE_URL unset for the full collection; each
-real-PostgreSQL fixture installs/restores the explicitly verified TEST_DATABASE_URL
-for its migration scope. A global migration URL would mask the intentional
-missing-migration-configuration tests. This does not remove or change any TEST_*
-setting or any credential file.
+Use the accepted fresh runner with all seven explicit TEST_* URLs supplied
+privately in the invoking process. It verifies live identities and fixes TEST
+runtime/migration configuration in a sanitized child; Alembic independently checks
+its own physical connection before DDL. Provide the documented real OCR paths and
+isolated service prerequisites for the full collection. Do not switch targets
+after import or rely on older in-process runners to establish this boundary.
+See `PRIMARY_AUTHORITY_REMEDIATION.md`; configuration-absence tests explicitly
+isolate their settings. No credential file needs modification.
 
 It uses the normal `tests` collection from pyproject.toml, including SQLite unit/API
 tests and real restricted PostgreSQL tests. No exclusion/skip/deselection is allowed
@@ -221,9 +223,12 @@ authorize runtime provisioning or launch.
    that CREATE again within the migration transaction. Do not manually re-grant
    database CREATE or weaken a catalog guard. Missing existing authority is a
    failed prerequisite requiring separate review.
-4. Once authorized and preflight succeeds, the intended command is
-   `python -m alembic upgrade 0027_controlled_internal_outbox` using the authoritative
-   migration configuration. Do not use TEST URLs. Valid undisposed DATABASE_OBSERVED
+4. Historical 0027 deployment used an explicitly authorized Alembic upgrade.
+   This is not a current deployment instruction: primary is now parked at 0031.
+   The accepted 0032 target boundary requires deliberate PRIMARY confirmation
+   binding target identity, exact starting revision and intended destination.
+   Follow the separate PRIMARY 0032 DEPLOYMENT PREFLIGHT task before any deployment;
+   see `PRIMARY_AUTHORITY_REMEDIATION.md`. Do not use TEST URLs for deployment. Valid undisposed DATABASE_OBSERVED
    history receives source-verified outbox intent; disposed/diagnostic history does
    not. Contradiction intentionally aborts. On error, verify rollback/revision and
    stop; never patch accepted migration/data to force progress.

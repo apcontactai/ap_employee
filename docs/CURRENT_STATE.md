@@ -1,25 +1,42 @@
 AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
-Snapshot date: 2026-10-26
+Snapshot date: 2026-10-27
 Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
-Latest milestone status (2026-10-26): **M3 CLOSED; M4 is the current milestone**.
-**M4 Slice 1 CLOSED. M4 Slice 2 ACCEPTED / CLOSED. M4 Slice 3 ACCEPTED / CLOSED;
-F1-F4 CLOSED. M4 Slice 4 ACCEPTED / CLOSED; Slice 4 F1/F2 CLOSED.** Source head is
-0031_trusted_review_promotion. Primary remains expected at the accepted deployed
-revision 0027_controlled_internal_outbox; 0028-0031 remain undeployed.
-Primary was not connected to during Slice 4 implementation or validation.
-Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; no worker,
-maintenance, scanning or understanding process has been launched on primary.
-Runtime activation requires a separate authorized operational step. M4 remains
-INCOMPLETE. M4 Slices 1-4 are CLOSED; Slice 5 is NOT STARTED. Slice 6 is not started.
-Independent Slice 4 acceptance is PASS; F1/F2 are closed. Next: M4 Slice 5 -
-Supported Email and Machine Integration Intake, in a separate authorized task.
-Historical entries below retain their status at the time recorded; the latest
-implementation checkpoint records the current state.
+Latest checkpoint (2026-10-27): **M3 CLOSED; M4 remains INCOMPLETE.**
+M4 Slices 1-4 remain ACCEPTED / CLOSED. Authority remediation independent
+Astra acceptance is **PASS**. Source head `0032_review_runtime_authority`, parent
+`0031_trusted_review_promotion`, is **ACCEPTED / NOT YET DEPLOYED**. Accepted
+migration/SQL sources through 0031 and the reviewed executable repair remain
+unchanged. Mechanical closure changes only status/operations documentation.
+
+The accidental early deployment left primary cleanly at 0031, owned by postgres.
+Primary has NOT received 0032 and was not contacted during this implementation.
+0031's review-runtime database-owner equality proxy blocks the documented
+postgres-owned topology; 0032 repairs it without changing database ownership or
+human/runtime/RLS/history controls. Review/promotion remains inactive on primary.
+Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; no runtime process
+is activated by this repair. Independent acceptance is complete; deployment
+still requires separate preflight and explicit authorization. Primary review/promotion remains inactive
+until 0032 is deployed and verified.
+
+Migration target guards now require explicit TEST/PRIMARY modes and verify
+Alembic's own physical connection before mutation, independent of cached
+application settings. Acceptance includes migration-owned and postgres-owned
+disposable PostgreSQL test profiles. See
+[PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md).
+
+Slice 5 remains PAUSED with partial work preserved in the original worktree.
+Its future migration number is 0033. Slice 6 is not started. The next task is
+**PRIMARY 0032 DEPLOYMENT PREFLIGHT**. Both owner profiles, TEST/PRIMARY target
+protections and cached-settings incident prevention are independently accepted.
+Review qualifications (legacy runner guidance, dependency warnings, historical
+line endings and the original-tree raw-snapshot limitation) are retained in
+`PRIMARY_AUTHORITY_REMEDIATION.md`. Historical entries below retain their status
+at the time recorded.
 
 1. Purpose of This Document
 

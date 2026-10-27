@@ -169,14 +169,17 @@ and evidence, with no-store headers. No storage keys, full OCR dump, confidence
 badges or provider secrets are exposed. `/intake` can show these candidates for a
 released attachment; it has no correction or promotion controls.
 
-Run `python scripts/run_document_understanding_tests.py` after securely configuring
+Run `python -B scripts/run_authority_repair_tests.py tests/test_m4_understanding_layout.py tests/test_m4_understanding_layout_real.py tests/test_m4_understanding_provider.py tests/test_m4_understanding_postgresql.py -q` after securely configuring
 the seven TEST_* database URLs and the explicit local OCR settings. All seven are
 live-verified as ap_employee_test:5433 / PostgreSQL 17.11 / UTF8 before mutation;
 the tests require the real provider and never skip or substitute fakes for it.
 Deterministic providers separately exercise faults and process crash boundaries.
 Fixtures are generated, synthetic and non-sensitive. Keep TEST_ADMIN_DATABASE_URL
 for both owner-contamination cases. Real Slice 2 HTTPS/SSE/ClamAV regressions use
-the established isolated integration runner. No primary connection is needed.
+accepted fresh runner with `--real-security`. Older in-process understanding
+runner entry points do not establish the new explicit migration-target boundary
+by themselves. See `PRIMARY_AUTHORITY_REMEDIATION.md`. No primary connection
+is needed; 0032 is independently accepted but remains undeployed on primary.
 
 Current-host evidence covers the Windows renderer Job Object and Linux Tesseract
 bridge bounds. End-to-end native Linux renderer enforcement remains an operational

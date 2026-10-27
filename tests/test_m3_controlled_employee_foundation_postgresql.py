@@ -131,8 +131,8 @@ def _safe_admin_url(urls: dict[str, str]) -> str:
     try:
         with engine.connect() as connection:
             assert connection.execute(text(
-                "SELECT current_database(), session_user, current_user"
-            )).one() == ("ap_employee_test", "postgres", "postgres")
+                "SELECT current_database(), inet_server_port(), session_user, current_user"
+            )).one() == ("ap_employee_test", 5433, "postgres", "postgres")
             assert connection.execute(text(
                 "SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles "
                 "WHERE rolname=session_user"
@@ -144,7 +144,9 @@ def _safe_admin_url(urls: dict[str, str]) -> str:
 
 def _restore_disposable_database_owner(admin_engine) -> None:
     with admin_engine.begin() as connection:
-        assert connection.scalar(text("SELECT current_database()")) == "ap_employee_test"
+        assert connection.execute(text(
+            "SELECT current_database(), inet_server_port(), session_user, current_user"
+        )).one() == ("ap_employee_test", 5433, "postgres", "postgres")
         owner = connection.scalar(text(
             "SELECT pg_get_userbyid(datdba) FROM pg_database "
             "WHERE datname=current_database()"

@@ -15,6 +15,7 @@ def settings(**overrides) -> Settings:
         "_env_file": None,
         "app_environment": "testing",
         "database_url": "sqlite+pysqlite://",
+        "migration_database_url": None,
     }
     values.update(overrides)
     return Settings(**values)

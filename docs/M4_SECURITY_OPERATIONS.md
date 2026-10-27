@@ -140,8 +140,13 @@ classification, automatic invoice creation or security override.
 ## Isolated real integration validation
 
 The tests require real services and fail if absent; fakes never substitute or skip
-mandatory integration cases. A test-only runner is provided for the current Windows
-environment: `.venv\Scripts\python scripts/run_document_security_integrations.py`.
+mandatory integration cases. Use the accepted fresh-process TEST runner on Windows:
+`python -B scripts/run_authority_repair_tests.py --real-security tests/test_m4_security_real_integrations.py -q`.
+Supply all seven private TEST_* database URLs in the invoking process. The runner
+verifies the seven live test identities and launches a sanitized child with explicit
+TEST migration mode. The older `run_document_security_integrations.py` entry point
+provides the service harness but does not establish the new migration boundary
+by itself. See `PRIMARY_AUTHORITY_REMEDIATION.md`; no primary deployment is authorized.
 
 The runner uses unprivileged `Ubuntu-24.04` WSL, not Docker or a machine service. Its
 prerequisites are official packages in the WSL user's private

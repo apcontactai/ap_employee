@@ -1,12 +1,21 @@
 # M4 Slice 4: trusted human review and promotion
 
-Status: ACCEPTED / CLOSED. Independent acceptance PASS; F1/F2 CLOSED. M4 is incomplete.
-Slices 1-3 remain closed. Slices 5-6 and M5+ work have not started.
+Status: Slice 4 ACCEPTED / CLOSED. Independent Slice 4 acceptance PASS;
+F1/F2 CLOSED. M4 is incomplete. Slices 1-3 remain closed; Slice 5 is paused.
 
-Source head: `0031_trusted_review_promotion`, parent `0030_document_understanding`.
-Primary remains expected at `0027_controlled_internal_outbox`. Primary was never
-connected to or changed; 0028-0031 remain undeployed. Mechanical repository closure
-packages the accepted implementation. Deployment is a separate decision.
+Current repair source head: `0032_review_runtime_authority`, parent
+`0031_trusted_review_promotion`. The accepted Slice 4 implementation remains
+unchanged. The accidental early deployment left primary cleanly at 0031 with
+postgres owning the database. Review/promotion remains inactive there because
+0031's owner-equality proxy rejects that infrastructure-owned topology.
+The isolated 0032 repair supports both approved owner profiles and adds guarded
+migration targeting; independent Astra acceptance is PASS. 0032 is ACCEPTED
+but NOT YET DEPLOYED. Deployment authorization remains separate. Next:
+PRIMARY 0032 DEPLOYMENT PREFLIGHT. Primary review/promotion must remain inactive
+until deployment and post-deployment verification pass. Primary has NOT received
+0032 and was not contacted during the
+repair implementation. Slice 5 resumes separately with migration 0033. See
+[PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md).
 
 ## Trust and history
 
@@ -190,13 +199,19 @@ available. No approval/payment or Command Center controls were introduced.
 Existing released/understood Documents become review-eligible without backfilled
 human records or Invoices. New printed facts and creation-transaction provenance
 remain NULL on historical versions. Empty downgrade/re-upgrade is supported.
-Downgrade refuses reviews, promotions, new authoritative facts or protected new
+0031 downgrade refuses reviews, promotions, new authoritative facts or protected new
 version history; refusal rolls back its temporary owner-visibility DDL.
 
-Run `python scripts/run_document_review_tests.py` after setting the explicit
+0032 downgrade restores only the frozen original guard and preserves populated
+history; on a postgres-owned database it intentionally restores the old outage.
+
+For current validation, run `python -B scripts/run_authority_repair_tests.py`
+or select `tests/test_review_runtime_accepted_regressions_postgresql.py` for the
+complete review assertions under both owner profiles. Set the explicit
 `DOCUMENT_UNDERSTANDING_TESSERACT` and `DOCUMENT_UNDERSTANDING_TESSDATA` paths
-(and the WSL distribution for this Windows test setup). The runner reads only
-explicit test database credentials and verifies all seven actual connections
+(and the WSL distribution for this Windows test setup). The runner requires
+explicit TEST credentials, launches a fresh sanitized process with fixed TEST
+migration mode, and verifies all seven actual connections
 before mutation:
 localhost:5433, ap_employee_test, PostgreSQL 17.11, UTF8, and each expected role.
 Never substitute primary, postgres/template databases or an unverified URL.
@@ -219,6 +234,7 @@ TypeScript, ESLint and optimized build PASS. Broader historical collections were
 not independently rerun in the final recheck. Browser workspace tests use the
 synthetic API boundary described above; backend correctness was independently
 proven with PostgreSQL. These qualifications and existing dependency warnings are
-non-blocking. Slice 4 is ACCEPTED / CLOSED; M4 remains incomplete and Slice 5 is
-not started. Mechanical closure changes only status documentation and performs
+non-blocking. At that historical closure checkpoint, Slice 5 was not started.
+It is now paused as recorded above. Slice 4 remains ACCEPTED / CLOSED and M4
+remains incomplete. The historical mechanical closure changed only status documentation and performed
 lightweight hygiene/integrity checks, without another acceptance-suite run.

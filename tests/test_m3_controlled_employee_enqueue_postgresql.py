@@ -244,7 +244,7 @@ def test_registry_is_closed_immutable_and_has_typed_shapes():
 def test_exact_migration_delta_and_roundtrip_with_history(pg, work):
     migration = ScriptDirectory.from_config(pg.config).get_revision(HEAD).module
     assert migration.down_revision == PREVIOUS
-    assert ScriptDirectory.from_config(pg.config).get_heads() == ["0031_trusted_review_promotion"]
+    assert ScriptDirectory.from_config(pg.config).get_heads() == ["0032_review_runtime_authority"]
     _assign(pg, work)
     with _api(pg, work) as db:
         step = _enqueue(db, work)
@@ -549,10 +549,16 @@ def test_worker_least_privilege_and_lock_only_behavior(pg, work, monkeypatch):
 
 
 def test_api_routes_commit_only_human_enqueue_and_reject_extra_authority(pg, work):
+    from app.core.config import Settings
     def dependency():
         with Session(pg.engines["TEST_RUNTIME_DATABASE_URL"], expire_on_commit=False) as db:
             yield db
     app.dependency_overrides[get_db] = dependency
+    # Explicit test-only human-header authentication. The fresh sanitized
+    # runner deliberately does not inherit development auth from local dotenv.
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, app_environment="testing", database_url="sqlite+pysqlite://",
+        development_auth_enabled=True)
     try:
         headers = {"X-Organization-ID": str(work.org), "X-User-ID": str(work.user)}
         with TestClient(app) as client:
@@ -572,6 +578,7 @@ def test_api_routes_commit_only_human_enqueue_and_reject_extra_authority(pg, wor
             assert repeated.json()["plan_id"] == result["plan_id"]
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_settings, None)
 
 
 def _prepared_step(pg, work):

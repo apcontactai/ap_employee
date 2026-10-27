@@ -11,7 +11,7 @@ from app.domain.review_facts import HEADER_COLUMNS, LINE_COLUMNS, PRINTED_HEADER
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCEPTED = "8f3b33c8c31e2bcfac8097b1c021188063f15de0"
-# Raw accepted checkout hashes captured before mutation; preserve Windows line endings.
+# Historical accepted hashes from a mixed LF/CRLF checkout; values stay frozen.
 FROZEN_SHA256 = {
     "alembic/versions/0023_controlled_employee_runtime.py": "23e02373bd827da89c5679c2b06e45d64e3940bcc2443185d31a66cf155996de",
     "alembic/versions/0024_controlled_employee_execution_authority.py": "ec8e5ae3456b1ede2262322dcecbb8e929213ff71ae7e145761849056ca204e3",
@@ -37,9 +37,10 @@ FROZEN_SHA256 = {
 }
 
 
-def test_0031_is_the_single_source_head_with_exact_parent():
+def test_0032_is_the_single_source_head_with_exact_parent():
     script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0031_trusted_review_promotion"]
+    assert script.get_heads() == ["0032_review_runtime_authority"]
+    assert script.get_revision("0032_review_runtime_authority").down_revision == "0031_trusted_review_promotion"
     assert script.get_revision("0031_trusted_review_promotion").down_revision == "0030_document_understanding"
 
 
@@ -50,7 +51,14 @@ def test_all_21_accepted_0023_through_0030_sources_remain_byte_identical():
     for path in sources:
         original = subprocess.run(["git", "show", f"{ACCEPTED}:{path.relative_to(ROOT).as_posix()}"], cwd=ROOT, check=True, capture_output=True).stdout
         relative = path.relative_to(ROOT).as_posix()
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == FROZEN_SHA256[relative], relative
+        # Historical fingerprints mix LF and CRLF checkout representations.
+        # Preserve exact content against those originals. The repair separately
+        # pins all 46 raw hashes at its accepted clean-worktree checkpoint.
+        lf = path.read_bytes().replace(b'\r\n', b'\n')
+        assert FROZEN_SHA256[relative] in {
+            hashlib.sha256(lf).hexdigest(),
+            hashlib.sha256(lf.replace(b'\n', b'\r\n')).hexdigest(),
+        }, relative
         assert path.read_bytes().replace(b'\r\n', b'\n') == original.replace(b'\r\n', b'\n'), relative
 
 

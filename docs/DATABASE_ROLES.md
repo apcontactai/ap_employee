@@ -11,6 +11,28 @@ administrator-reviewed template at
 `scripts/postgresql/m1_6_database_roles.sql` prepares the intended topology,
 but it must not be run as part of application startup, tests, or Alembic.
 
+## Current migration target boundary (0032 repair)
+
+Online Alembic requires explicit process `MIGRATION_TARGET_MODE=TEST` or
+`PRIMARY` and `MIGRATION_DATABASE_URL`. It never reads its online target from
+cached application settings or dotenv. TEST is fixed to loopback:5433 /
+`ap_employee_test` and the migration role; Alembic validates its own physical
+connection read-only before any hook/version DDL, then uses that same physical
+connection. PRIMARY additionally requires deliberately bound target, starting
+revision and destination confirmation. PRIMARY mode is implemented but was not
+used for this repair.
+
+Primary remains postgres-owned at 0031. The 0032 repair and migration-target
+protections are independently ACCEPTED (Astra PASS), but NOT YET DEPLOYED;
+the repair changes no owner or grant. Both owner profiles are validated.
+Next: PRIMARY 0032 DEPLOYMENT PREFLIGHT, then separately authorized deployment
+and verification before primary review/promotion activation. Use
+`scripts/run_authority_repair_tests.py` and `scripts/run_test_migration.py` for
+fresh sanitized TEST subprocesses with all seven identities live-verified.
+See [PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md) for the
+required configuration, two owner profiles, downgrade consequence and evidence.
+Historical administrative procedures below are not an authorization to deploy.
+
 ## Manual administrative procedure
 
 1. Back up the intended database and verify its identity, current Alembic
@@ -50,8 +72,12 @@ but it must not be run as part of application startup, tests, or Alembic.
 8. The template intentionally does not grant `TRUNCATE`,
    `REFERENCES`, `TRIGGER`, role administration, ownership, or RLS bypass to
    the runtime.
-9. Only after those checks, run Alembic with `MIGRATION_DATABASE_URL` and then
-   validate the application through `DATABASE_URL`.
+9. Only after the appropriate separate authorization and checks, use the explicit
+   guarded migration mode/configuration documented above. TEST uses the fresh
+   subprocess helper; PRIMARY additionally binds target, expected starting
+   revision and intended destination through deliberate confirmation. A URL
+   alone never authorizes migration. This historical procedure is not permission
+   to migrate primary or run application validation now.
 
 `FORCE ROW LEVEL SECURITY` remains part of migration `0013`. The migration
 owner is also non-superuser/non-`BYPASSRLS`; ownership separation does not

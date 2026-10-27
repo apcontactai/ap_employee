@@ -1,11 +1,13 @@
 # Primary 0031 authority remediation
 
-Acceptance checkpoint: 2026-10-27. **Independent Astra acceptance: PASS.**
-`0032_review_runtime_authority` is **ACCEPTED / NOT YET DEPLOYED**. The
-TEST/PRIMARY target protections, cached-settings incident prevention and both
-database-owner profiles are accepted. **Primary has NOT received 0032.**
+Current checkpoint: 2026-10-27. **Independent Astra acceptance: PASS.**
+`0032_review_runtime_authority` is **IMPLEMENTED / INDEPENDENTLY ACCEPTED /
+COMMITTED AND PUSHED / DEPLOYED / POST-DEPLOYMENT VERIFIED / CLOSED**.
+Primary is at **0032_review_runtime_authority**, owned by `postgres`.
+The TEST/PRIMARY target protections, cached-settings incident prevention and
+both database-owner profiles remain accepted.
 
-This repair is isolated from the partial Slice 5 tree, at accepted Slice 4 commit
+This repair was implemented in an isolated worktree created from accepted Slice 4 commit
 `b98e71216df4cb03b64b5322444a4458d96b3604` (`Complete M4 Slice 4 trusted review and
 promotion`). Accepted migration and SQL sources through 0031 are frozen.
 
@@ -13,9 +15,10 @@ promotion`). Accepted migration and SQL sources through 0031 are frozen.
 
 The accidental early deployment left primary cleanly at
 `0031_trusted_review_promotion`, with database owner `postgres`. This is the
-accepted incident-assessment starting state; primary was not contacted during
-this implementation. Review/promotion remains inactive on primary. No worker or
-service identity is provisioned or activated by this repair.
+accepted historical incident-assessment starting state; primary was not contacted
+during repair implementation. At that checkpoint, review/promotion was inactive.
+The separately authorized deployment subsequently resolved that guard outage,
+as recorded below. No worker or service identity was provisioned or activated.
 
 0031's `review_runtime()` required the database owner to equal
 `ap_employee_migration`. That proxy conflicts with the documented infrastructure
@@ -24,9 +27,43 @@ break-glass infrastructure boundary. Ordinary SQL cannot constrain a superuser;
 the security claim is that ordinary runtime/worker identities cannot acquire
 infrastructure authority.
 
-Slice 5 remains **paused**. Its partial implementation stays in the original
-worktree. Revision 0032 is reserved for this repair; Slice 5 must use 0033 when
-separately resumed. This worktree contains no Slice 5 implementation.
+Slice 5 is **PAUSED / READY TO RESUME AS 0033** after repository state-sync closure
+and separate implementation authorization. Its partial implementation stays
+untouched in the original worktree. This worktree contains no Slice 5 implementation.
+
+## Verified deployment and incident closure (2026-10-27)
+
+Accepted repair commit `47e6f5fe7a0e663fe9a4b0d3365297f8377f22ea` was committed
+and pushed before production deployment. Following the completed preflight and
+explicit deployment authorization, exactly one fresh sanitized guarded PRIMARY
+upgrade ran as `ap_employee_migration`, from 0031 to 0032. It returned success at
+23:22:21 IST; immediate post-deployment verification passed at 23:22:25 IST on
+27 October 2026. The authority incident is **RESOLVED / CLOSED**.
+
+- Primary revision is exactly `0032_review_runtime_authority`.
+- `public.review_runtime()` matches the accepted repaired body, with OID 888979,
+  migration owner, exact ACL and accepted signature/security/options preserved.
+- Database owner remains `postgres`; schema owners, roles, memberships,
+  privileges, ENABLE/FORCE RLS, policies and surrounding catalog were unchanged.
+  All nine surrounding catalog fingerprints and all 54 non-Alembic public table
+  counts/data digests matched. All 13 workflow tables remained empty.
+- The restricted human runtime identity passed read-only
+  `SELECT public.review_runtime();`, followed by rollback. No synthetic invoice,
+  review or promotion was performed. Only the function and Alembic revision
+  metadata changed; no retry, downgrade, stamp or manual repair was required.
+- A complete 0031 backup was taken before deployment. Its isolated restore
+  passed, all 55 table counts/digests matched, and FORCE-RLS completeness was
+  verified across 44 protected tables, including 15 nonempty tables. The archive
+  and recovery evidence were unchanged by deployment and remain retained. Keep
+  them through the approved observation/rollback period. WAL archiving/PITR is not enabled;
+  recovery from this logical backup is snapshot-only.
+
+Operator-retained evidence is identified by `PRIMARY_0032_DEPLOYMENT_VERIFIED.md`
+and its `DEPLOYMENT_EVIDENCE_SHA256.json` manifest; recovery material is indexed
+by `READINESS_REPORT.md`, `RECOVERY_RUNBOOK.md` and
+`EVIDENCE_MANIFEST_SHA256.json`. Sensitive local paths and credential material
+are not copied into this repository. These records document completed operations;
+they do not authorize another deployment or restore.
 
 ## Migration target boundary
 
@@ -62,8 +99,10 @@ PRIMARY additionally requires concrete `MIGRATION_EXPECTED_REVISION` and
 binding `PRIMARY|host|port|database|role|starting_revision|destination_revision`.
 The resolved Alembic destination must match; the physical connection must prove
 the exact starting revision before mutation. A primary URL alone never
-authorizes primary mode. PRIMARY parsing/gates were tested with fakes only;
-**PRIMARY mode was never executed against a real database in this task**.
+authorizes primary mode. At the historical implementation checkpoint, PRIMARY
+parsing/gates were tested with fakes only and no real PRIMARY execution occurred.
+The later explicitly authorized production execution passed the accepted guard
+on Alembic's own physical connection, as recorded above.
 
 The incident began when importing `app.db.session` cached primary application
 settings, then a test override changed the environment without changing the
@@ -180,15 +219,17 @@ bytes from the clean repair checkpoint and equality with accepted Git content.
 
 Validation results and source SHA256 values are recorded in the accompanying
 `PRIMARY_AUTHORITY_REMEDIATION_VALIDATION.md`. Independent acceptance is PASS;
-mechanical repository closure packages that frozen executable state with commit
-message `Repair review runtime authority and migration targeting`. Closure
-changes only documentation and runs lightweight checks, not another acceptance
-suite. No primary connection, migration or runtime activation is part of closure.
+initial mechanical repository closure packaged that frozen executable state with
+commit message `Repair review runtime authority and migration targeting`. That
+closure changed only documentation and ran lightweight checks, not another
+acceptance suite. No primary connection, migration or runtime activation was
+part of that closure; later deployment is recorded above.
 
-The next operational task is **PRIMARY 0032 DEPLOYMENT PREFLIGHT**. Deployment
-requires separate explicit authorization. Review/promotion on primary remains
-inactive until 0032 is deployed and post-deployment verification passes. Slice 5
-remains paused and may resume separately as 0033 only afterward.
+The later preflight, backup/recovery gate, separately authorized deployment and
+post-deployment verification are complete. The 0031 owner-profile guard outage
+is resolved without changing human authorization or financial-history controls.
+Repository state sync closes the remaining documentation step; Slice 5 is ready
+for a separately authorized resumption as 0033 and is not resumed here.
 
 ## Retained independent-review qualifications
 
@@ -200,4 +241,4 @@ remains paused and may resume separately as 0033 only afterward.
 - Original Slice 5 preservation retains the reviewer's documented raw-snapshot
   limitation. The implementation's session-held 316-file comparison is historical
   evidence, not a newly reconstructed independent pre-repair raw snapshot.
-  Closure compares its own start/end snapshot and does not broaden that claim.
+  That closure compared its own start/end snapshot and did not broaden that claim.

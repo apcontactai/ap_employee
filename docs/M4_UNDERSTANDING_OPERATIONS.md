@@ -2,9 +2,15 @@
 
 **M4 Slice 3 ACCEPTED / CLOSED; F1-F4 CLOSED.** Final independent acceptance
 reproduced 284 focused passes (88 unit, 72 real-layout, 51 provider/contract,
-73 PostgreSQL), plus 34 frontend passes, TypeScript and ESLint. Slice 4 is NOT
-STARTED; M4 remains INCOMPLETE. Source head is 0030; primary remains expected at
-0027, with 0028-0030 undeployed. Acceptance does not activate or deploy the runtime.
+73 PostgreSQL), plus 34 frontend passes, TypeScript and ESLint. At that historical
+Slice 3 acceptance checkpoint, Slice 4 was not started, source head was 0030 and
+primary was expected at 0027 with 0028-0030 undeployed. Acceptance itself did not
+activate or deploy a runtime. Current state (27 October 2026): Slices 1-4 CLOSED;
+authority repair 0032 CLOSED after independently accepted, committed/pushed,
+separately authorized deployment and successful post-verification. Source and
+primary are at `0032_review_runtime_authority`; database owner remains postgres.
+Slice 5 is PAUSED / READY TO RESUME AS 0033 after state-sync closure and separate
+authorization. M4 remains INCOMPLETE; no worker activation is implied.
 
 Run `python -m app.understanding_worker` independently of HTTP. One dedicated
 restricted PostgreSQL LOGIN maps immutably to one active ServiceIdentity with
@@ -179,7 +185,9 @@ for both owner-contamination cases. Real Slice 2 HTTPS/SSE/ClamAV regressions us
 accepted fresh runner with `--real-security`. Older in-process understanding
 runner entry points do not establish the new explicit migration-target boundary
 by themselves. See `PRIMARY_AUTHORITY_REMEDIATION.md`. No primary connection
-is needed; 0032 is independently accepted but remains undeployed on primary.
+is needed for these tests. Repair 0032 was independently accepted and subsequently
+deployed and post-verified on primary on 27 October 2026; see
+`PRIMARY_AUTHORITY_REMEDIATION.md`. This test guidance authorizes no primary action.
 
 Current-host evidence covers the Windows renderer Job Object and Linux Tesseract
 bridge bounds. End-to-end native Linux renderer enforcement remains an operational

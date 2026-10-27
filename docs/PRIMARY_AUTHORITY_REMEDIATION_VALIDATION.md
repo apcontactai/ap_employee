@@ -1,20 +1,26 @@
 # Authority remediation implementation validation
 
-Acceptance checkpoint: 2026-10-27. **Independent Astra acceptance: PASS.**
-0032 and its migration-target protections are ACCEPTED / NOT YET DEPLOYED.
-Both owner profiles and cached-settings incident prevention are accepted.
-Next: PRIMARY 0032 DEPLOYMENT PREFLIGHT; separate deployment authorization and
-verification remain required before primary review/promotion activation.
+Current checkpoint: 2026-10-27. **Independent Astra acceptance: PASS.**
+0032 is **IMPLEMENTED / INDEPENDENTLY ACCEPTED / COMMITTED AND PUSHED /
+DEPLOYED / POST-DEPLOYMENT VERIFIED / CLOSED**. Primary is at
+`0032_review_runtime_authority`, still owned by `postgres`. Both owner profiles,
+migration-target protections and cached-settings incident prevention remain accepted.
+The separately authorized production deployment succeeded on 27 October 2026;
+post-verification and the restricted runtime read-only guard smoke passed.
+Roles/memberships, privileges, RLS, policies and application data were unchanged.
+Complete pre-deployment backup, isolated restore and FORCE-RLS completeness passed;
+recovery evidence is retained. WAL archiving remains OFF; recovery is snapshot-only.
+See `PRIMARY_AUTHORITY_REMEDIATION.md` for the current closure/deployment record.
 
 The implementation-stage evidence below is retained as historical evidence.
 Its unstaged/uncommitted/no-push statements describe that earlier checkpoint.
-Mechanical closure packages the frozen repair and final status documentation;
-it does not rerun acceptance, connect to primary, deploy, or resume Slice 5.
+Initial mechanical closure packaged the frozen repair and status documentation;
+it did not rerun acceptance, connect to primary, deploy, or resume Slice 5.
 The reviewer's non-blocking findings and original-tree raw-snapshot limitation
-are retained in `PRIMARY_AUTHORITY_REMEDIATION.md`. Closure start/end comparisons
-do not create a new independent pre-repair raw snapshot.
+are retained in `PRIMARY_AUTHORITY_REMEDIATION.md`. Those closure start/end
+comparisons do not create a new independent pre-repair raw snapshot.
 
-## A–AI checkpoint
+## Historical implementation A–AI checkpoint (before deployment)
 
 | Item | Result |
 | --- | --- |
@@ -49,10 +55,10 @@ do not create a new independent pre-repair raw snapshot.
 | AC. New fingerprints | SHA256 values below. |
 | AD. Documentation | Focused remediation/design, this validation record and raw manifest; CURRENT_STATE, roadmap, database roles and review operations updated. |
 | AE. Test final state | All 7 live identities reverified at test port 5433, PG 17.11 UTF8; owner migration, public owner pg_database_owner, no public tables/version table, no ap_execution schema; exact DB/schema ACLs and memberships restored. Runtime/migration/worker LOGINs restricted; worker/execution owner groups NOLOGIN/NOINHERIT and unprivileged. Isolated peer services stopped by harness. |
-| AF. Primary | Never connected to, queried, migrated, smoke-tested or used by application. Prior accepted incident state remains the operational baseline: clean 0031, postgres-owned, review/promotion inactive; 0032 NOT deployed. |
+| AF. Primary | During repair implementation, never connected to, queried, migrated, smoke-tested or used by application. The then-current incident baseline was clean 0031, postgres-owned, review/promotion inactive; 0032 was not yet deployed. This historical state was superseded by the verified deployment above. |
 | AG. Blockers | None remaining. |
 | AH. Non-blocking findings | Existing Python/Alembic/Node dependency or module warnings; historical checkout hash representations differ by line endings, addressed without changing accepted sources. Browser workspace/build not rerun because this repair changes no frontend behavior; library tests passed. |
-| AI. Acceptance | Independent Astra PASS. Reviewed executable state is frozen; mechanical closure packages it with final documentation. Deployment remains separately pending. |
+| AI. Acceptance | Independent Astra PASS. Reviewed executable state was frozen for mechanical closure; deployment was separately pending at that historical checkpoint and subsequently passed as recorded above. |
 
 ## Executed selections and accounting
 
@@ -177,5 +183,7 @@ mixed LF/CRLF manifest's content hashes without modifying any accepted source.
 | `alembic/versions/sql/0031_trusted_review_promotion.sql` | `ac1c033ecbd5efac208a7467a2aea721f6f6e6b524ec8ab31e362bf56121a06c` |
 | `alembic/versions/sql/0031_trusted_review_promotion_down.sql` | `7aecb7dd07f9762fe7922383634a17c0dd0964f19359916e2f18bbfd6e475e36` |
 
-No primary deployment has been performed. Slice 5 remains paused; its future
-migration is 0033. This repair is 0032, independently ACCEPTED but NOT YET DEPLOYED.
+At the historical implementation/initial closure checkpoint, primary deployment
+had not been performed. It subsequently passed with post-deployment verification
+on 27 October 2026. Repair 0032 is now CLOSED; Slice 5 is PAUSED / READY TO RESUME
+AS 0033 after repository state-sync closure and separate authorization.

@@ -7,21 +7,33 @@ Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
 Latest checkpoint (2026-10-27): **M3 CLOSED; M4 remains INCOMPLETE.**
-M4 Slices 1-4 remain ACCEPTED / CLOSED. Authority remediation independent
-Astra acceptance is **PASS**. Source head `0032_review_runtime_authority`, parent
-`0031_trusted_review_promotion`, is **ACCEPTED / NOT YET DEPLOYED**. Accepted
-migration/SQL sources through 0031 and the reviewed executable repair remain
-unchanged. Mechanical closure changes only status/operations documentation.
+M4 Slices 1, 2, 3 and 4 are each **ACCEPTED / CLOSED**. Authority remediation
+`0032_review_runtime_authority`, parent `0031_trusted_review_promotion`, is
+**IMPLEMENTED / INDEPENDENTLY ACCEPTED (Astra PASS) / COMMITTED AND PUSHED /
+DEPLOYED / POST-DEPLOYMENT VERIFIED / CLOSED**. The accepted implementation is
+commit `47e6f5fe7a0e663fe9a4b0d3365297f8377f22ea`; source and primary migration
+head are both **0032_review_runtime_authority**. No 0033 exists in this tree.
 
-The accidental early deployment left primary cleanly at 0031, owned by postgres.
-Primary has NOT received 0032 and was not contacted during this implementation.
-0031's review-runtime database-owner equality proxy blocks the documented
-postgres-owned topology; 0032 repairs it without changing database ownership or
-human/runtime/RLS/history controls. Review/promotion remains inactive on primary.
-Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; no runtime process
-is activated by this repair. Independent acceptance is complete; deployment
-still requires separate preflight and explicit authorization. Primary review/promotion remains inactive
-until 0032 is deployed and verified.
+Historical incident: accidental early deployment left primary cleanly at 0031,
+owned by postgres. Its review-runtime database-owner equality proxy rejected the
+documented infrastructure-owned topology. Repair implementation and its initial
+repository closure did not contact primary; preflight and deployment were later
+separately authorized. On **27 October 2026**, the single guarded 0031 -> 0032
+upgrade succeeded; post-deployment verification passed at **23:22:25 IST**.
+The authority incident is **RESOLVED**. `public.review_runtime()` matches accepted
+0032, and its read-only guard smoke passed as restricted `ap_employee_user`.
+Database owner remains `postgres`; function identity/owner/ACL/properties, roles,
+memberships, privileges, RLS, policies and application data were unchanged.
+This is not a claim of a primary promotion or end-to-end financial workflow test.
+Primary worker LOGIN / ServiceIdentity remains UNPROVISIONED; no worker process
+was provisioned or activated by deployment.
+
+A complete pre-deployment 0031 backup was created; the isolated restore drill and
+FORCE-RLS completeness verification passed. Backup/recovery evidence is retained
+through deployment verification and the approved observation/rollback period.
+WAL archiving remains OFF: this backup is snapshot-only, with no PITR claim. See
+[PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md) for closure
+and deployment evidence.
 
 Migration target guards now require explicit TEST/PRIMARY modes and verify
 Alembic's own physical connection before mutation, independent of cached
@@ -29,10 +41,12 @@ application settings. Acceptance includes migration-owned and postgres-owned
 disposable PostgreSQL test profiles. See
 [PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md).
 
-Slice 5 remains PAUSED with partial work preserved in the original worktree.
-Its future migration number is 0033. Slice 6 is not started. The next task is
-**PRIMARY 0032 DEPLOYMENT PREFLIGHT**. Both owner profiles, TEST/PRIMARY target
-protections and cached-settings incident prevention are independently accepted.
+Slice 5 is **PAUSED / READY TO RESUME AS 0033** once this repository state sync
+is closed and the next implementation task is separately authorized. Its partial
+work remains untouched in the original worktree, detached at the accepted Slice 4
+checkpoint. No Slice 5 implementation is resumed by this documentation sync.
+Slice 6 is not started. Both owner profiles, TEST/PRIMARY target protections and
+cached-settings incident prevention are independently accepted.
 Review qualifications (legacy runner guidance, dependency warnings, historical
 line endings and the original-tree raw-snapshot limitation) are retained in
 `PRIMARY_AUTHORITY_REMEDIATION.md`. Historical entries below retain their status

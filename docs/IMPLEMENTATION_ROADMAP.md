@@ -750,14 +750,20 @@ M4 — Production Intake & Document Intelligence
 Build reliable AP document intake and understanding across supported channels.
 
 Current checkpoint (2026-10-27): Slices 1-4 remain ACCEPTED / CLOSED.
-The authority repair `0032_review_runtime_authority` is independently ACCEPTED
-(Astra PASS), but NOT YET DEPLOYED. Its TEST/PRIMARY target protections,
-cached-settings incident prevention and both owner profiles are accepted.
-The next task is PRIMARY 0032 DEPLOYMENT PREFLIGHT, with separate deployment
-authorization and verification required before primary review/promotion
-activation. Primary is parked at 0031, owned by postgres; primary has not received
-0032 and was not contacted during repair implementation. Slice 5 is PAUSED;
-its partial original tree is preserved and its future revision becomes 0033.
+The authority repair `0032_review_runtime_authority` is IMPLEMENTED,
+INDEPENDENTLY ACCEPTED (Astra PASS), COMMITTED/PUSHED, DEPLOYED,
+POST-DEPLOYMENT VERIFIED and CLOSED. Its TEST/PRIMARY target protections,
+cached-settings incident prevention and both owner profiles remain accepted.
+Historically, the accidental early deployment left primary at 0031 and the
+postgres-owner equality proxy blocked review runtime; repair implementation
+did not contact primary. Separately authorized deployment and post-verification
+passed on 27 October 2026. Primary is now at 0032, still owned by postgres;
+the restricted runtime read-only guard smoke passed, with authority/RLS/history
+controls and application data unchanged. The incident is resolved. Complete
+pre-deployment backup, isolated restore and FORCE-RLS completeness passed;
+recovery evidence is retained, but WAL archiving/PITR remains off (snapshot-only).
+Slice 5 is PAUSED / READY TO RESUME AS 0033 after repository state-sync closure
+and separate implementation authorization. Its partial original tree is preserved.
 Slice 6 remains NOT STARTED; M4 remains INCOMPLETE. See
 `PRIMARY_AUTHORITY_REMEDIATION.md` and `M4_REVIEW_OPERATIONS.md`.
 

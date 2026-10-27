@@ -19,14 +19,17 @@ cached application settings or dotenv. TEST is fixed to loopback:5433 /
 `ap_employee_test` and the migration role; Alembic validates its own physical
 connection read-only before any hook/version DDL, then uses that same physical
 connection. PRIMARY additionally requires deliberately bound target, starting
-revision and destination confirmation. PRIMARY mode is implemented but was not
-used for this repair.
+revision and destination confirmation. PRIMARY mode was not used during repair
+implementation; the later explicitly authorized production deployment used it
+successfully on 27 October 2026.
 
-Primary remains postgres-owned at 0031. The 0032 repair and migration-target
-protections are independently ACCEPTED (Astra PASS), but NOT YET DEPLOYED;
-the repair changes no owner or grant. Both owner profiles are validated.
-Next: PRIMARY 0032 DEPLOYMENT PREFLIGHT, then separately authorized deployment
-and verification before primary review/promotion activation. Use
+Primary is postgres-owned at `0032_review_runtime_authority`. The independently
+accepted repair is committed/pushed, deployed, post-deployment verified and CLOSED.
+The restricted runtime read-only guard smoke passed. Database/schema ownership,
+roles, memberships, grants, RLS, policies and application data were unchanged.
+Both owner profiles remain validated; the authority incident is resolved.
+Slice 5 is PAUSED / READY TO RESUME AS 0033 after state-sync closure and separate
+authorization. Use
 `scripts/run_authority_repair_tests.py` and `scripts/run_test_migration.py` for
 fresh sanitized TEST subprocesses with all seven identities live-verified.
 See [PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md) for the

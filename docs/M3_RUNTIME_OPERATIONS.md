@@ -224,10 +224,13 @@ authorize runtime provisioning or launch.
    database CREATE or weaken a catalog guard. Missing existing authority is a
    failed prerequisite requiring separate review.
 4. Historical 0027 deployment used an explicitly authorized Alembic upgrade.
-   This is not a current deployment instruction: primary is now parked at 0031.
+   This is a historical 0027 rollout record, not a current deployment instruction:
+   primary is now at 0032_review_runtime_authority, still postgres-owned, after
+   separately authorized deployment and successful post-verification on 27 October 2026.
    The accepted 0032 target boundary requires deliberate PRIMARY confirmation
    binding target identity, exact starting revision and intended destination.
-   Follow the separate PRIMARY 0032 DEPLOYMENT PREFLIGHT task before any deployment;
+   The 0032 preflight/deployment is complete; any future deployment requires its
+   own preflight and explicit authorization;
    see `PRIMARY_AUTHORITY_REMEDIATION.md`. Do not use TEST URLs for deployment. Valid undisposed DATABASE_OBSERVED
    history receives source-verified outbox intent; disposed/diagnostic history does
    not. Contradiction intentionally aborts. On error, verify rollback/revision and

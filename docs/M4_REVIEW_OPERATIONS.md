@@ -1,20 +1,25 @@
 # M4 Slice 4: trusted human review and promotion
 
 Status: Slice 4 ACCEPTED / CLOSED. Independent Slice 4 acceptance PASS;
-F1/F2 CLOSED. M4 is incomplete. Slices 1-3 remain closed; Slice 5 is paused.
+F1/F2 CLOSED. M4 is incomplete. Slices 1-3 remain closed; Slice 5 is
+PAUSED / READY TO RESUME AS 0033 after state-sync closure and separate authorization.
 
 Current repair source head: `0032_review_runtime_authority`, parent
 `0031_trusted_review_promotion`. The accepted Slice 4 implementation remains
-unchanged. The accidental early deployment left primary cleanly at 0031 with
-postgres owning the database. Review/promotion remains inactive there because
-0031's owner-equality proxy rejects that infrastructure-owned topology.
-The isolated 0032 repair supports both approved owner profiles and adds guarded
-migration targeting; independent Astra acceptance is PASS. 0032 is ACCEPTED
-but NOT YET DEPLOYED. Deployment authorization remains separate. Next:
-PRIMARY 0032 DEPLOYMENT PREFLIGHT. Primary review/promotion must remain inactive
-until deployment and post-deployment verification pass. Primary has NOT received
-0032 and was not contacted during the
-repair implementation. Slice 5 resumes separately with migration 0033. See
+unchanged. Historically, accidental early deployment left primary cleanly at
+0031 with postgres owning the database; its owner-equality proxy blocked review
+runtime. Repair implementation did not contact primary. The separately authorized
+0031 -> 0032 deployment succeeded on 27 October 2026 and post-deployment
+verification passed. Primary is now at `0032_review_runtime_authority`, still
+postgres-owned. The repair is implemented, independently accepted (Astra PASS),
+committed/pushed, deployed, verified and CLOSED; the authority incident is resolved.
+The accepted function and restricted human runtime read-only guard smoke passed.
+Function identity/ACL/properties, roles, memberships, privileges, RLS, policies
+and application data were unchanged. No primary review data or promotion was
+created by the smoke; ordinary human authorization remains mandatory.
+Complete pre-deployment backup, isolated restore and FORCE-RLS completeness passed;
+recovery evidence remains retained. WAL archiving/PITR remains off: snapshot-only.
+Slice 5 resumes only in a separate task with migration 0033. See
 [PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md).
 
 ## Trust and history

@@ -89,7 +89,13 @@ and isolated security-service prerequisites described in
 `docs/PRIMARY_AUTHORITY_REMEDIATION.md`. Older in-process runner entry points do
 not establish this new boundary by themselves. Never switch targets after import.
 
-Primary is postgres-owned and parked at 0031. Repair 0032 is independently
-ACCEPTED but NOT YET DEPLOYED. This quick-start authorizes no primary migration.
-Next: PRIMARY 0032 DEPLOYMENT PREFLIGHT. Review/promotion remains inactive until
-separately authorized deployment and verification; Slice 5 stays paused for 0033.
+Primary is postgres-owned at `0032_review_runtime_authority`. Repair 0032 is
+implemented, independently accepted, committed/pushed, deployed and
+post-deployment verified on 27 October 2026; the authority incident is CLOSED.
+The restricted runtime read-only guard smoke passed, with roles, memberships,
+privileges, RLS, policies and application data unchanged. Complete pre-deployment
+backup, isolated restore and FORCE-RLS completeness passed; recovery evidence is
+retained. WAL archiving/PITR remains off: snapshot-only recovery. This quick-start
+authorizes no primary migration or worker activation. Slice 5 is PAUSED / READY
+TO RESUME AS 0033 after repository state-sync closure and separate authorization.
+See `docs/PRIMARY_AUTHORITY_REMEDIATION.md` for the deployment/closure record.

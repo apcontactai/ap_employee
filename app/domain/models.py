@@ -198,6 +198,7 @@ class ServiceIdentity(TimestampMixin, Base):
     """Deployment-assigned, non-human worker identity; no business authority."""
 
     __tablename__ = "service_identities"
+    __mapper_args__ = {"eager_defaults": False}
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     organization_id: Mapped[UUID] = mapped_column(
@@ -206,9 +207,14 @@ class ServiceIdentity(TimestampMixin, Base):
     database_role_name: Mapped[str] = mapped_column(String(63), nullable=False, unique=True)
     purpose: Mapped[str] = mapped_column(String(50), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    machine_issuer: Mapped[str | None] = mapped_column(String(512), deferred=True, server_default=FetchedValue())
+    machine_subject: Mapped[str | None] = mapped_column(String(255), deferred=True, server_default=FetchedValue())
+    machine_audience: Mapped[str | None] = mapped_column(String(255), deferred=True, server_default=FetchedValue())
 
     __table_args__ = (
         UniqueConstraint("id", "organization_id", name="uq_service_identities_id_organization"),
+        UniqueConstraint("machine_issuer", "machine_subject", name="uq_machine_subject"),
+        CheckConstraint("(purpose='MACHINE_INTAKE' AND length(trim(machine_issuer))>0 AND length(trim(machine_subject))>0 AND length(trim(machine_audience))>0 AND machine_issuer IS NOT NULL AND machine_subject IS NOT NULL AND machine_audience IS NOT NULL) OR (purpose<>'MACHINE_INTAKE' AND machine_issuer IS NULL AND machine_subject IS NULL AND machine_audience IS NULL)", name="ck_machine_binding"),
         CheckConstraint("length(trim(purpose)) > 0", name="ck_service_identities_purpose"),
         CheckConstraint("length(trim(database_role_name)) > 0",
                         name="ck_service_identities_database_role_name"),
@@ -2687,3 +2693,4 @@ from app.domain import intake  # noqa: E402,F401
 from app.domain import document_security  # noqa: E402,F401
 from app.domain import document_understanding  # noqa: E402,F401
 from app.domain import document_review  # noqa: E402,F401
+from app.domain import email_intake  # noqa: E402,F401

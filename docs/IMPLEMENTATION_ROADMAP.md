@@ -749,7 +749,19 @@ M4 — Production Intake & Document Intelligence
 
 Build reliable AP document intake and understanding across supported channels.
 
-Current checkpoint (2026-10-27): Slices 1-4 remain ACCEPTED / CLOSED.
+Current checkpoint (2026-10-29): **M4 Slices 1-5 are ACCEPTED / CLOSED.**
+Slice 5 final independent acceptance is PASS: B1 CLOSED, B2 STRUCTURALLY CLOSED,
+B3 CLOSED; Gmail and machine IdP prerequisites CLEARED; genuine Slice 5
+regressions/unclassified failures zero. The accepted source head is
+`0033_supported_email_machine_intake`, parent exactly `0032_review_runtime_authority`.
+Acceptance/closure do not authorize primary deployment or worker activation.
+**Slice 6 is NOT STARTED; M4 remains INCOMPLETE** pending its remaining scope and
+final M4 acceptance. Next implementation work is M4 Slice 6, to be separately
+bounded before implementation. See the latest closure checkpoint in
+`CURRENT_STATE.md`; the older checkpoint below is historical and superseded
+as to Slice 5 status.
+
+Historical checkpoint (2026-10-27): Slices 1-4 remain ACCEPTED / CLOSED.
 The authority repair `0032_review_runtime_authority` is IMPLEMENTED,
 INDEPENDENTLY ACCEPTED (Astra PASS), COMMITTED/PUSHED, DEPLOYED,
 POST-DEPLOYMENT VERIFIED and CLOSED. Its TEST/PRIMARY target protections,

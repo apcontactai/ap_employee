@@ -467,3 +467,14 @@ test("development browser login creates a session without authority headers or C
   assert.equal(headers.has("Authorization"), false);
   assert.equal(headers.has("X-Organization-ID"), false);
 });
+
+
+for (const resource of ["/email-intake-route", "/inbound-messages?limit=25", "/inbound-messages/synthetic-receipt"]) {
+  test(`email receipt API remains bound to selected organization: ${resource}`, async () => {
+    const context = deriveOrganizationContext({user_id:"synthetic-reader",display_name:null,memberships:[{membership_id:"synthetic-membership",organization_id:"organization-from-me",organization_name:"Synthetic",status:"ACTIVE",permissions:["document.read"],legal_entities:[]}]});
+    const api = createOrganizationApi(context);const calls=mockFetch(jsonResponse({}));
+    await api.fetch(resource,{cache:"no-store"});
+    assert.equal(calls[0].url,"http://localhost:8000/api/v1/organizations/organization-from-me"+resource);
+    assert.equal(new Headers(calls[0].options.headers).get("X-Organization-ID"),"organization-from-me");
+  });
+}

@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Literal, Mapping
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -25,6 +25,7 @@ class JobType(str, Enum):
     AP_WORK_ITEM_STEP = "AP_WORK_ITEM_STEP"
     DOCUMENT_SECURITY_SCAN = "DOCUMENT_SECURITY_SCAN"
     DOCUMENT_UNDERSTANDING = "DOCUMENT_UNDERSTANDING"
+    EMAIL_INTAKE = "EMAIL_INTAKE"
 
 
 class WorkItemStepPayload(BaseModel):
@@ -45,6 +46,12 @@ class DocumentUnderstandingPayload(BaseModel):
     pipeline_version: Literal[1]
 
 
+class EmailIntakePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inbound_message_id: UUID
+    recovery_generation: int = Field(default=0, ge=0, le=100)
+
+
 @dataclass(frozen=True)
 class JobDefinition:
     payload_version: int
@@ -54,6 +61,7 @@ class JobDefinition:
 
 
 JOB_DEFINITIONS: Mapping[JobType, JobDefinition] = {
+    JobType.EMAIL_INTAKE: JobDefinition(1, EmailIntakePayload, 3, 300),
     JobType.AP_WORK_ITEM_STEP: JobDefinition(
         payload_version=1,
         payload_model=WorkItemStepPayload,
@@ -139,7 +147,7 @@ def enqueue_job(
         raise ValueError("run_after must be timezone-aware.")
 
     registered_type = _registered_type(job_type)
-    if registered_type in (JobType.DOCUMENT_SECURITY_SCAN, JobType.DOCUMENT_UNDERSTANDING):
+    if registered_type in (JobType.DOCUMENT_SECURITY_SCAN, JobType.DOCUMENT_UNDERSTANDING, JobType.EMAIL_INTAKE):
         raise ValueError("Document scanning intent is created by protected intake finalization.")
     definition = JOB_DEFINITIONS[registered_type]
     try:

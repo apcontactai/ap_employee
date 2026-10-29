@@ -1,18 +1,75 @@
 AI Accounts Payable Employee â€” Current Implementation State
 
 Status: Authoritative Current-State Register
-Snapshot date: 2026-10-27
+Snapshot date: 2026-10-29
 Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
-Latest checkpoint (2026-10-27): **M3 CLOSED; M4 remains INCOMPLETE.**
+Latest authoritative closure checkpoint (2026-10-29): **M3 CLOSED; M4 is the
+current milestone and remains INCOMPLETE. M4 Slices 1-5 are ACCEPTED / CLOSED.**
+
+**M4 Slice 5 - Supported Email and Machine Integration Intake is independently
+ACCEPTED / CLOSED.** Final independent verdict: `M4 SLICE 5 INDEPENDENT
+ACCEPTANCE: PASS`; `M4 SLICE 5: READY TO CLOSE`. B1 remains CLOSED, B2 is
+STRUCTURALLY CLOSED for the reviewed local Linux / native Windows NTFS operating
+contract, and B3 remains CLOSED. No blocker remains for authorized Slice 5
+acceptance. Both `REAL_MAILBOX_INTEGRATION_REQUIRED` and
+`REAL_MACHINE_IDP_INTEGRATION_REQUIRED` are CLEARED.
+
+The accepted review tree was on `m4-slice5-resumption-0033` at
+`0e6c835ad3c95ec12ead703db29ca57be83335b9`, with accepted Slice 5 changes still
+unstaged/uncommitted. Before this mechanical closure, all 358 repository source
+hashes, branch, HEAD, index and status matched the final independent review
+checkpoint. Source Alembic has exactly one head,
+`0033_supported_email_machine_intake`, parent exactly
+`0032_review_runtime_authority`. Accepted migrations/SQL through 0032, all five
+current 0033 sources and migration-target guards remain unchanged by closure.
+
+Independent acceptance includes 173 focused backend cases, 18 real POSIX cases,
+123 real understanding/provider/layout cases, 49 frontend unit cases and five
+browser cases, plus frontend lint/build/TypeScript and static/privacy checks.
+These overlapping evidence sets are not additive totals. The original broad
+run's 1,808 passes, 15 failures and 42 errors were fully classified: four stale
+source-head failures plus 42 stale revision-fixture errors have 46 passing
+exact-0033 review-only equivalents; all eleven OCR-configuration failures passed
+unchanged with the existing required configuration. Genuine Slice 5 regressions
+and unclassified outcomes are both **0**. Legacy repository `0032` expectations
+remain unchanged. Existing npm findings (four high and one critical) remain
+separate tracked findings; review established no new material Slice 5 exploit
+path and did not treat them as acceptance blockers. Closure does not fix them.
+
+Final independent evidence is retained unchanged at
+`C:/Users/dell/.codex/attachments/m4_slice5_structural_independent_20261029/`:
+`INDEPENDENT_ACCEPTANCE_REPORT.md`, `failure_classification.json` and
+`final_result.json`, with the associated hash/test records. Independent review
+made no primary connection, commit, push or deployment. This separately
+authorized mechanical Git closure changes only current-status documentation
+and records the already accepted implementation/tests without altering them.
+
+Acceptance and repository closure are **not production deployment, production
+readiness or primary activation**. The last separately verified primary
+deployment remains 0032; this task does not connect to primary to recheck it,
+apply 0033, provision identities, or activate workers/services. The preserved
+original partial worktree remains recovery evidence. **Slice 6 is NOT STARTED.**
+M4 remains INCOMPLETE until its remaining scope and final milestone acceptance
+are completed. Next implementation work is M4 Slice 6, to be separately bounded
+before implementation; neither Slice 6 nor M5 is begun by this closure.
+
+This later checkpoint supersedes earlier Slice 5 BLOCKED/PENDING/unaccepted
+labels below. Those checkpoints, the October 27 migration incident and its
+separately authorized remediation/deployment remain historical evidence.
+
+Historical pre-closure checkpoint (2026-10-29): **M3 CLOSED; M4 remains INCOMPLETE.**
 M4 Slices 1, 2, 3 and 4 are each **ACCEPTED / CLOSED**. Authority remediation
 `0032_review_runtime_authority`, parent `0031_trusted_review_promotion`, is
 **IMPLEMENTED / INDEPENDENTLY ACCEPTED (Astra PASS) / COMMITTED AND PUSHED /
 DEPLOYED / POST-DEPLOYMENT VERIFIED / CLOSED**. The accepted implementation is
-commit `47e6f5fe7a0e663fe9a4b0d3365297f8377f22ea`; source and primary migration
-head are both **0032_review_runtime_authority**. No 0033 exists in this tree.
+commit `47e6f5fe7a0e663fe9a4b0d3365297f8377f22ea`; accepted main baseline
+`0e6c835ad3c95ec12ead703db29ca57be83335b9` records source and verified primary at
+**0032_review_runtime_authority**. This separate resumption worktree adds only
+the unaccepted `0033_supported_email_machine_intake`, parent 0032;
+primary has not received this migration and was not contacted here.
 
 Historical incident: accidental early deployment left primary cleanly at 0031,
 owned by postgres. Its review-runtime database-owner equality proxy rejected the
@@ -41,10 +98,58 @@ application settings. Acceptance includes migration-owned and postgres-owned
 disposable PostgreSQL test profiles. See
 [PRIMARY_AUTHORITY_REMEDIATION.md](PRIMARY_AUTHORITY_REMEDIATION.md).
 
-Slice 5 is **PAUSED / READY TO RESUME AS 0033** once this repository state sync
-is closed and the next implementation task is separately authorized. Its partial
-work remains untouched in the original worktree, detached at the accepted Slice 4
-checkpoint. No Slice 5 implementation is resumed by this documentation sync.
+Slice 5 is **IMPLEMENTED / INDEPENDENT ACCEPTANCE BLOCKED; B2 STRUCTURAL REMEDIATION /
+INDEPENDENT RECHECK PENDING** in the dedicated
+`m4-slice5-resumption-0033` working tree. Local implementation includes the shared
+service-principal canonical intake path, dedicated machine OIDC API, verified-TLS
+IMAP adapter, bounded MIME subprocess, durable receipt/part/job/run history,
+replay/fencing/recovery, narrow technical authority, human status APIs and minimal
+/intake email UI. Migration 0033 has upgrade and protected-evidence-refusing
+downgrade, parent exactly accepted 0032. Accepted 0023-0032 migration/SQL sources
+and migration-target safeguards remain unchanged. Both database-owner profiles
+are supported. No Slice 6 or M5+ financial functionality is added.
+
+Real Gmail qualification **PASSED on 28 October 2026**. The
+**REAL_MAILBOX_INTEGRATION_REQUIRED** prerequisite is **CLEARED** for the tested
+source-retention operating contract: real verified-TLS authentication/delivery,
+tenant-bound receipt/job, provider MIME, canonical quarantine/scan intent,
+restart/replay and retained source passed on isolated TEST only. No financial
+consequence occurred. TEST was restored clean; the Gmail message remains retained.
+See [M4_GMAIL_QUALIFICATION.md](M4_GMAIL_QUALIFICATION.md).
+
+Real Auth0 client-credentials machine qualification also **PASSED on 28 October
+2026**. **REAL_MACHINE_IDP_INTEGRATION_REQUIRED is CLEARED**: live HTTPS
+issuance/discovery/JWKS verification, exact issuer/audience/validated-subject
+binding, actual machine HTTP intake, canonical quarantine/scan intent, replay,
+conflict, wrong-tenant/receipt isolation and TEST-side revocation passed. No human
+identity or financial consequence occurred. TEST was restored clean; provider
+credentials were unchanged. See [M4_AUTH0_QUALIFICATION.md](M4_AUTH0_QUALIFICATION.md).
+
+Both external prerequisites remain **CLEARED**. Independent review CLOSED B1 and
+B3, but a fresh post-validation POSIX attack independently rejected the v2 B2
+lock-file/reusable-path design. The structural replacement uses generation-specific
+directory objects, directory-bound leases and pinned IO/deletion; child lock
+filenames have no deletion authority. Review/acceptance remains BLOCKED pending
+fresh independent recheck. See
+[M4_SLICE5_B2_STRUCTURAL_REMEDIATION.md](M4_SLICE5_B2_STRUCTURAL_REMEDIATION.md).
+Final v3 validation: 12 real POSIX adversarial cases and 173 affected backend
+cases passed, including B1/B3 preservation under both owner profiles. Final-hash
+targeted real Gmail requalification PASSED on the retained source without new
+delivery/deletion; restart cleanup preserved durable truth and recovery/replay
+produced one canonical consequence. Auth0/shared canonical sources are unchanged
+and no live Auth0 rerun occurred. TEST was restored empty; primary was not contacted.
+The earlier B1/B2/B3 and v2 reports are historical checkpoints, not acceptance.
+No commit, push or deployment is authorized. Primary is not contacted.
+Slice 5 is not accepted or closed; M4 remains incomplete. See
+[M4_INTAKE_CHANNEL_OPERATIONS.md](M4_INTAKE_CHANNEL_OPERATIONS.md) and
+[M4_INTAKE_CHANNEL_EVIDENCE.md](M4_INTAKE_CHANNEL_EVIDENCE.md).
+
+The original interrupted tree remains unchanged and detached at the accepted
+Slice 4 checkpoint as recovery evidence. The resumption tree remains unstaged,
+uncommitted and unpushed. Primary remains at separately accepted/verified 0032;
+it was not connected to or mutated during Slice 5 work, and 0033 deployment is
+not authorized. The earlier reconciliation record is historical:
+[M4_SLICE5_RECONCILIATION.md](M4_SLICE5_RECONCILIATION.md).
 Slice 6 is not started. Both owner profiles, TEST/PRIMARY target protections and
 cached-settings incident prevention are independently accepted.
 Review qualifications (legacy runner guidance, dependency warnings, historical

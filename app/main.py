@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import auth, document_reviews, documents, employees, health, identity, intake, invoices, vendors
+from app.api.routers import auth, document_reviews, documents, employees, health, identity, intake, inbound_messages, invoices, vendors
 from app.api.routers.intake import IntakeBodyLimit
 from app.core.config import get_settings
 
@@ -49,6 +49,7 @@ app.include_router(vendors.router, prefix="/api/v1")
 
 app.include_router(invoices.router, prefix="/api/v1")
 app.include_router(intake.router, prefix="/api/v1")
+app.include_router(inbound_messages.router, prefix="/api/v1")
 app.include_router(documents.router, prefix="/api/v1")
 app.include_router(document_reviews.router, prefix="/api/v1")
 

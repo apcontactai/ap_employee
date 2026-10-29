@@ -7,6 +7,7 @@ import { ApiError } from "../../lib/api";
 import { canDownload, scanProgress, type SecurityAttachment } from "../../lib/document-security";
 import Understanding from "./Understanding";
 import ReviewQueue from "./ReviewQueue";
+import InboundEmail from "./InboundEmail";
 
 type Receipt = { id: string; attachments: SecurityAttachment[] };
 
@@ -25,10 +26,14 @@ function SecurityReceipt() {
 
   async function refresh(event: FormEvent) {
     event.preventDefault();
+    await loadReceipt(receiptId.trim());
+  }
+
+  async function loadReceipt(id: string) {
     if (!api || busy) return;
     setBusy(true); setMessage(null); setReceipt(null);
     try {
-      const value = await api.fetch<Receipt>(`/intake-submissions/${encodeURIComponent(receiptId.trim())}`, { cache: "no-store" });
+      const value = await api.fetch<Receipt>(`/intake-submissions/${encodeURIComponent(id)}`, { cache: "no-store" });
       setReceipt(value);
     } catch (error) {
       setMessage(error instanceof ApiError && error.status === 403
@@ -56,6 +61,7 @@ function SecurityReceipt() {
     <main className="page-content">
       <h1>Document security</h1>
       <ReviewQueue />
+      <InboundEmail onReceipt={(id) => { setReceiptId(id); void loadReceipt(id); }} />
       <p>Check an intake receipt. Documents remain quarantined until a security scan permits retrieval.</p>
       <form onSubmit={refresh}>
         <label htmlFor="receipt">Intake receipt ID</label>{" "}

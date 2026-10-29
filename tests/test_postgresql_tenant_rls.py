@@ -76,7 +76,9 @@ from app.services.vendor import create_vendor
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_RUNTIME_DATABASE_URL = os.environ.get("TEST_RUNTIME_DATABASE_URL")
+INGRESS_RLS_TABLES = {"email_intake_routes", "inbound_messages", "inbound_message_parts"}
 PROTECTED_TABLES = {
+    *INGRESS_RLS_TABLES,
     "document_reviews", "document_review_revisions", "document_promotions",
     "document_understanding_requests", "document_understanding_attempts", "document_understanding_state",
     "document_scan_requests", "document_security_assessments", "document_security_state",
@@ -113,6 +115,34 @@ PROTECTED_TABLES = {
 }
 WORKER_DISCOVERY_RLS_TABLES = {"organization_memberships", "legal_entities", "audit_events"}
 FAILURE_HISTORY_TABLES = {"controlled_failure_observations", "controlled_failure_dispositions", "controlled_worker_reports"}
+
+
+def assert_ingress_policy_contract(connection):
+    # Deliberate exact catalog expressions, inspected on PostgreSQL 17.11.
+    # SELECT policies intentionally have no WITH CHECK; ALL policies have both.
+    ceiling = (
+        "((organization_id = ( SELECT service_identities.organization_id\n"
+        "   FROM service_identities\n"
+        "  WHERE (((service_identities.database_role_name)::text = SESSION_USER) AND ((service_identities.status)::text = 'ACTIVE'::text) AND ((service_identities.purpose)::text = ANY ((ARRAY['EMAIL_INTAKE'::character varying, 'MACHINE_INTAKE'::character varying])::text[]))))) AND ((NULLIF(current_setting('app.current_organization_id'::text, true), ''::text) IS NULL) OR ((organization_id)::text = current_setting('app.current_organization_id'::text, true))) AND (EXISTS ( SELECT 1\n"
+        "   FROM service_identities\n"
+        "  WHERE (((service_identities.database_role_name)::text = SESSION_USER) AND ((service_identities.purpose)::text = 'EMAIL_INTAKE'::text)))))"
+    )
+    expected = {
+        ("ingress_migration", "PERMISSIVE", ("ap_employee_migration",), "ALL", "true", "true"),
+        ("ingress_human", "PERMISSIVE", ("ap_employee_user",), "SELECT",
+         "((organization_id)::text = current_setting('app.current_organization_id'::text, true))", None),
+        ("ingress_owner", "PERMISSIVE", ("ap_employee_execution_owner",), "ALL", ceiling, ceiling),
+        ("ingress_owner_ceiling", "RESTRICTIVE", ("ap_employee_execution_owner",), "ALL", ceiling, ceiling),
+        ("ingress_worker", "PERMISSIVE", ("ap_employee_worker",), "SELECT", ceiling, None),
+    }
+    for table in INGRESS_RLS_TABLES:
+        actual = {
+            (r.policyname, r.permissive, tuple(r.roles), r.cmd, r.qual, r.with_check)
+            for r in connection.execute(text(
+                "SELECT policyname,permissive,roles,cmd,qual,with_check FROM pg_policies "
+                "WHERE schemaname='public' AND tablename=:table"), {"table": table})
+        }
+        assert actual == expected
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,
     reason="TEST_DATABASE_URL is not configured for disposable PostgreSQL validation.",
@@ -276,10 +306,11 @@ def test_live_role_is_not_superuser_or_bypassrls(postgresql_engine, pg_tenants):
                 "AND qual IS NOT NULL AND with_check IS NOT NULL"
             )
         )
-        assert policy_count == len(PROTECTED_TABLES - {"document_reviews", "document_review_revisions", "document_promotions", "document_understanding_requests", "document_understanding_attempts", "document_understanding_state", "service_identities", "controlled_step_executions", "controlled_outbox", "document_scan_requests", "document_security_assessments", "document_security_state"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES)
+        assert policy_count == len(PROTECTED_TABLES - {"document_reviews", "document_review_revisions", "document_promotions", "document_understanding_requests", "document_understanding_attempts", "document_understanding_state", "service_identities", "controlled_step_executions", "controlled_outbox", "document_scan_requests", "document_security_assessments", "document_security_state"} - WORKER_DISCOVERY_RLS_TABLES - FAILURE_HISTORY_TABLES - INGRESS_RLS_TABLES)
+        assert_ingress_policy_contract(connection)
         for table in ("document_reviews", "document_review_revisions", "document_promotions"):
             assert set(connection.scalars(text("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename=:table"), {"table": table})) == {"review_tenant"}
-        assert connection.scalar(text("SELECT count(*) FROM pg_policies WHERE tablename IN ('document_scan_requests','document_security_assessments','document_security_state')")) == 21
+        assert connection.scalar(text("SELECT count(*) FROM pg_policies WHERE tablename IN ('document_scan_requests','document_security_assessments','document_security_state')")) == 23
         for table in ('document_understanding_requests','document_understanding_attempts','document_understanding_state'):
             assert set(connection.scalars(text('SELECT policyname FROM pg_policies WHERE schemaname=\'public\' AND tablename=:table'),dict(table=table)))=={
                 'understanding_migration','understanding_tenant','understanding_worker','understanding_worker_ceiling','understanding_owner','understanding_owner_ceiling'}
@@ -298,7 +329,7 @@ def test_live_role_is_not_superuser_or_bypassrls(postgresql_engine, pg_tenants):
                         f"worker_tenant_{table}", f"migration_maintenance_{table}",
                         f"execution_owner_{table}", f"execution_owner_ceiling_{table}"}
             if table == "audit_events":
-                expected |= {"api_insert_audit_events", "worker_insert_audit_events", "worker_audit_attribution"}
+                expected |= {"api_insert_audit_events", "worker_insert_audit_events", "worker_audit_attribution", "ingress_owner_extension"}
             assert policies == expected
         service_identity_policies = set(connection.scalars(text(
             "SELECT policyname FROM pg_policies WHERE schemaname = 'public' "

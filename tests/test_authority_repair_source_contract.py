@@ -1,4 +1,4 @@
-"""Exact accepted raw migration sources and the sole repair revision."""
+"""Exact accepted repair sources and the reconciled Slice 5 migration chain."""
 import hashlib
 import json
 from pathlib import Path
@@ -25,12 +25,13 @@ def test_all_accepted_sources_through_0031_match_raw_checkpoint_and_git():
         assert raw.replace(b"\r\n", b"\n") == blob.replace(b"\r\n", b"\n"), name
 
 
-def test_repair_is_the_only_new_revision_and_retains_accepted_parent():
+def test_repair_retains_accepted_parent_and_slice5_follows_it():
     script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0032_review_runtime_authority"]
+    assert script.get_heads() == ["0033_supported_email_machine_intake"]
     assert script.get_revision("0032_review_runtime_authority").down_revision == "0031_trusted_review_promotion"
-    sources = [p.name for p in (ROOT / "alembic/versions").glob("*.py") if p.name[:4] >= "0032"]
-    assert sources == ["0032_review_runtime_authority.py"]
+    assert script.get_revision("0033_supported_email_machine_intake").down_revision == "0032_review_runtime_authority"
+    sources = sorted(p.name for p in (ROOT / "alembic/versions").glob("*.py") if p.name[:4] >= "0032")
+    assert sources == ["0032_review_runtime_authority.py", "0033_supported_email_machine_intake.py"]
 
 
 def test_frozen_downgrade_is_exact_0031_and_all_old_controls_survive_upgrade():

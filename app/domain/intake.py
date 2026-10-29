@@ -2,7 +2,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, Uuid, func
+from sqlalchemy import CheckConstraint, DateTime, FetchedValue, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -12,7 +12,12 @@ class IntakeSubmission(Base):
     __tablename__ = "intake_submissions"
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     organization_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"))
-    user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="RESTRICT"))
+    user_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="RESTRICT"))
+    service_identity_id: Mapped[UUID | None] = mapped_column(Uuid, deferred=True, server_default=FetchedValue())
+    inbound_message_id: Mapped[UUID | None] = mapped_column(Uuid, deferred=True, server_default=FetchedValue())
+    source_system: Mapped[str | None] = mapped_column(String(80), deferred=True, server_default=FetchedValue())
+    external_reference: Mapped[str | None] = mapped_column(String(128), deferred=True, server_default=FetchedValue())
+    __mapper_args__ = {"eager_defaults": False}
     channel: Mapped[str] = mapped_column(String(16))
     origin: Mapped[str] = mapped_column(String(16), default="HUMAN")
     idempotency_key: Mapped[str] = mapped_column(String(128))
@@ -23,7 +28,11 @@ class IntakeSubmission(Base):
     __table_args__ = (
         UniqueConstraint("id", "organization_id", name="uq_intake_submission_tenant"),
         UniqueConstraint("organization_id", "user_id", "channel", "idempotency_key", name="uq_intake_transport"),
-        CheckConstraint("channel IN ('WEB','API') AND origin='HUMAN'", name="ck_intake_origin"),
+        ForeignKeyConstraint(["service_identity_id", "organization_id"], ["service_identities.id", "service_identities.organization_id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["inbound_message_id", "organization_id"], ["inbound_messages.id", "inbound_messages.organization_id"], ondelete="RESTRICT"),
+        UniqueConstraint("inbound_message_id", "organization_id", name="uq_intake_email_message"),
+        UniqueConstraint("organization_id", "service_identity_id", "channel", "idempotency_key", name="uq_intake_machine_transport"),
+        CheckConstraint("(origin='HUMAN' AND channel IN ('WEB','API') AND user_id IS NOT NULL AND service_identity_id IS NULL AND inbound_message_id IS NULL AND source_system IS NULL AND external_reference IS NULL) OR (origin='INTEGRATION' AND user_id IS NULL AND service_identity_id IS NOT NULL AND ((channel='EMAIL' AND inbound_message_id IS NOT NULL AND source_system IS NULL AND external_reference IS NULL) OR (channel='API' AND inbound_message_id IS NULL)))", name="ck_intake_origin"),
         CheckConstraint("length(trim(idempotency_key)) BETWEEN 1 AND 128 AND length(request_sha256)=64", name="ck_intake_request"),
         CheckConstraint("attachment_count BETWEEN 1 AND 10", name="ck_intake_count"),
     )

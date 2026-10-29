@@ -1,0 +1,7 @@
+.operations { margin-bottom: 1.5rem; }
+.operations h2 { margin-top: 1.5rem; }
+.operations form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: 1rem; border: 1px solid #dbe1e8; border-radius: .5rem; }
+.operations form p { flex-basis: 100%; overflow-wrap: anywhere; }
+.receipts { display: grid; gap: .75rem; padding: 0; list-style: none; }
+.receipts li { display: grid; gap: .25rem; padding: .75rem; border: 1px solid #dbe1e8; border-radius: .5rem; overflow-wrap: anywhere; }
+.receipts button { justify-self: start; text-align: left; }

@@ -42,7 +42,7 @@ export default function AppShell({ children, title, active }: AppShellProps) {
 
           <Link className={`nav-item ${active === "intake" ? "active" : ""}`} href="/intake">
             <span className="nav-icon" aria-hidden="true">⇩</span>
-            <span>Document security</span>
+            <span>Document intake</span>
           </Link>
 
           <a className="nav-item" href="#">

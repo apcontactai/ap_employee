@@ -38,7 +38,7 @@ def _load_migration():
 
 def test_source_chain_has_candidate_promotion_head():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0032_review_runtime_authority"]
+    assert script.get_heads() == ["0033_supported_email_machine_intake"]
     assert (
         script.get_revision("0017_m2_candidate_promotion_provenance").down_revision
         == "0016_m2_immutable_extraction_attempts"
@@ -159,7 +159,7 @@ def test_real_postgresql_schema_constraints_rls_and_grants():
         command.upgrade(config, "head")
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0032_review_runtime_authority"
+                "0033_supported_email_machine_intake"
             )
             constraints = {
                 row[0]

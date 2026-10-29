@@ -4,7 +4,9 @@ export type SecurityAttachment = {
   document_id: string | null;
   security_status: string;
   scan_job_status?: string;
+  scan_attempt_count?: number;
   scan_next_attempt_at?: string | null;
+  released?: boolean;
 };
 
 const labels: Record<string, string> = {
@@ -21,7 +23,7 @@ export function securityLabel(value: string): string {
 }
 
 export function canDownload(attachment: SecurityAttachment): boolean {
-  return attachment.security_status === "RELEASED" && attachment.document_id !== null;
+  return attachment.released !== false && attachment.security_status === "RELEASED" && attachment.document_id !== null;
 }
 
 export function scanProgress(attachment: SecurityAttachment): string {

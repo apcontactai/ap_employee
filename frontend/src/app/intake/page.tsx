@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import AppShell from "../AppShell";
 import { useAuth, useOrganizationApi } from "../AuthProvider";
 import { ApiError } from "../../lib/api";
@@ -8,6 +8,8 @@ import { canDownload, scanProgress, type SecurityAttachment } from "../../lib/do
 import Understanding from "./Understanding";
 import ReviewQueue from "./ReviewQueue";
 import InboundEmail from "./InboundEmail";
+import IntakeOperations, { WorkflowStatus } from "./IntakeOperations";
+import type { WorkflowReceipt } from "../../lib/intake-workflow";
 
 type Receipt = { id: string; attachments: SecurityAttachment[] };
 
@@ -19,10 +21,27 @@ export default function DocumentSecurityPage() {
 
 function SecurityReceipt() {
   const api = useOrganizationApi();
+  const { organization } = useAuth();
+  const canReview = organization?.kind === "selected" && organization.membership.permissions.includes("invoice.review");
   const [receiptId, setReceiptId] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowReceipt | null>(null);
+  const latestRead = useRef(0);
+
+  useEffect(() => {
+    const id = new URL(window.location.href).searchParams.get("receipt");
+    if (!id) return;
+    let active = true;
+    const request = ++latestRead.current;
+    const path = canReview ? `/intake-workflow/${encodeURIComponent(id)}` as const
+      : `/intake-submissions/${encodeURIComponent(id)}` as const;
+    api.fetch<Receipt | WorkflowReceipt>(path, { cache: "no-store" }).then((value) => {
+      if (active && request === latestRead.current) { setReceiptId(id); setReceipt(value); if (canReview) setWorkflow(value as WorkflowReceipt); }
+    }).catch(() => { if (active && request === latestRead.current) { setReceiptId(id); setMessage("Receipt status is unavailable. Refresh status to retry."); } });
+    return () => { active = false; };
+  }, [api, canReview]);
 
   async function refresh(event: FormEvent) {
     event.preventDefault();
@@ -30,16 +49,29 @@ function SecurityReceipt() {
   }
 
   async function loadReceipt(id: string) {
-    if (!api || busy) return;
-    setBusy(true); setMessage(null); setReceipt(null);
+    if (!api) return;
+    const request = ++latestRead.current;
+    setBusy(true); setMessage(null); setReceipt(null); setWorkflow(null);
     try {
-      const value = await api.fetch<Receipt>(`/intake-submissions/${encodeURIComponent(id)}`, { cache: "no-store" });
-      setReceipt(value);
+      if (canReview) {
+        const value = await api.fetch<WorkflowReceipt>(`/intake-workflow/${encodeURIComponent(id)}`, { cache: "no-store" });
+        if (request !== latestRead.current) return;
+        setReceipt(value); setWorkflow(value);
+      } else {
+        const value = await api.fetch<Receipt>(`/intake-submissions/${encodeURIComponent(id)}`, { cache: "no-store" });
+        if (request !== latestRead.current) return;
+        setReceipt(value);
+      }
+      setReceiptId(id);
+      const url = new URL(window.location.href); url.searchParams.set("receipt", id);
+      window.history.replaceState(null, "", url);
     } catch (error) {
+      if (request !== latestRead.current) return;
       setMessage(error instanceof ApiError && error.status === 403
         ? "You do not have permission to read this receipt."
-        : "This intake receipt is unavailable in your organization.");
-    } finally { setBusy(false); }
+        : error instanceof ApiError && error.status === 404 ? "This intake receipt is unavailable in your organization."
+        : "Receipt status is unavailable. Check your connection and retry; work may still be processing.");
+    } finally { if (request === latestRead.current) setBusy(false); }
   }
 
   async function download(attachment: SecurityAttachment) {
@@ -57,9 +89,10 @@ function SecurityReceipt() {
     finally { setBusy(false); }
   }
 
-  return <AppShell title="Document security" active="intake">
+  return <AppShell title="Document intake" active="intake">
     <main className="page-content">
-      <h1>Document security</h1>
+      <h1>Document intake</h1>
+      <IntakeOperations onReceipt={(id) => { setReceiptId(id); void loadReceipt(id); }} />
       <ReviewQueue />
       <InboundEmail onReceipt={(id) => { setReceiptId(id); void loadReceipt(id); }} />
       <p>Check an intake receipt. Documents remain quarantined until a security scan permits retrieval.</p>
@@ -69,6 +102,7 @@ function SecurityReceipt() {
         <button type="submit" disabled={!api || busy}>Refresh status</button>
       </form>
       {message && <p role="alert">{message}</p>}
+      {workflow && <WorkflowStatus receipt={workflow} />}
       <div aria-live="polite">
         {receipt && <ul>{receipt.attachments.map((attachment) => <li key={attachment.id}>
           <strong>{attachment.filename}</strong> — {scanProgress(attachment)}{" "}

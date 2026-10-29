@@ -37,9 +37,10 @@ FROZEN_SHA256 = {
 }
 
 
-def test_0032_is_the_single_source_head_with_exact_parent():
+def test_0033_is_the_single_source_head_with_exact_parent():
     script = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0032_review_runtime_authority"]
+    assert script.get_heads() == ["0033_supported_email_machine_intake"]
+    assert script.get_revision("0033_supported_email_machine_intake").down_revision == "0032_review_runtime_authority"
     assert script.get_revision("0032_review_runtime_authority").down_revision == "0031_trusted_review_promotion"
     assert script.get_revision("0031_trusted_review_promotion").down_revision == "0030_document_understanding"
 

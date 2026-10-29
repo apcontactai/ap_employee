@@ -6,6 +6,190 @@ Product: AI Accounts Payable Employee
 Target: Final V1 â€” December 2026
 Purpose: Record what the repository actually implements today, what is partial, what is broken, what is missing, and what must happen next.
 
+Final authoritative closure checkpoint (2026-10-29): **M4 — CLOSED.**
+**M4 Slice 6 independent acceptance: PASS. M4 Slice 6: ACCEPTED / CLOSED.
+M4 final independent acceptance: PASS.** M3 remains CLOSED; M4 Slices 1–5
+remain CLOSED. Slices 1–6 are now ACCEPTED / CLOSED. **M5 has NOT STARTED.**
+The next engineering milestone is M5 — Vendor Intelligence, Duplicate & Risk
+Controls, to be separately bounded in a new task. Earlier implementation,
+pending, blocked and closure checkpoints below remain historical evidence;
+this final checkpoint supersedes their current M4/Slice 6 status wording.
+
+The accepted supported M4 flow converges Web, Email and authenticated Machine/API
+intake through canonical submission/Document identity, structural validation and
+quarantine, secure immutable storage, mandatory scan/release, durable document
+understanding, classification/extraction/normalization and retained evidence,
+trusted human review/correction and explicit promotion into authoritative
+Invoice/InvoiceVersion truth. Processing visibility, intake history and the
+attention/review workflow are operationally exposed in the authenticated frontend.
+Processing does not depend on one synchronous HTTP request. Machine identities
+retain no human review/promotion authority; no autonomous payment, accounting or
+approval authority is introduced. No M5+ implementation is included.
+
+Accepted Alembic source head remains **0033_supported_email_machine_intake**,
+parent exactly **0032_review_runtime_authority**, with one head and no 0034.
+Slice 6 needed no schema migration. Accepted migrations/SQL and authority/target
+guards remain unchanged. Repository acceptance and closure do not deploy 0033,
+connect to primary, provision identities, or activate any primary runtime.
+
+Final independent acceptance evidence is retained outside Git at
+`C:/Users/dell/.codex/attachments/m4_slice6_independent_review_20261029/`, notably
+`INDEPENDENT_ACCEPTANCE_REPORT.md`, `backend-full.xml`, `final-tree-integrity.json`,
+`database-final.json` and `service-teardown.json`. The reviewer independently
+reconstructed the requirement matrix and passed the complete current tree:
+
+- **2,852 backend cases passed; zero failures, errors, skips or deselections.**
+  This is a fresh complete collection, not the earlier pre-correction run.
+- **Four additional independent probes passed.**
+- **53 frontend unit and 10 optimized-app Chrome browser cases passed.**
+- **12 real POSIX structural cases passed.**
+- Optimized production build, TypeScript and lint: **PASS**.
+- Real PostgreSQL authority/concurrency/recovery and private HTTPS/SSE storage,
+  ClamAV and local PDFium/Tesseract boundaries passed within the complete suite.
+  Controlled browser/mailbox/issuer fixtures remain distinguished from retained
+  accepted live Gmail/Auth0 qualification. Overlapping counts are not added.
+
+All **369 reviewed source fingerprints**, index entries, exact status and binary
+diffs were preserved throughout independent review; no source, test, document or
+configuration edits occurred during that review. Mechanical closure first
+reverified that exact 369-file tree at branch
+`m4-slice6-operational-integration`, base HEAD
+`6dff59b7ba860d1ec73de826aa6ca487aa783c08`, with 22 modified + 11 untracked files
+and nothing staged. Closure changes only current acceptance/status documentation
+and the privacy-coverage qualification; accepted executable/test/dependency
+content remains unchanged. All 54 migration/SQL fingerprints and six accepted
+guard sources remain intact. The full backend collection is not rerun for these
+documentation-only closure edits.
+
+Independent final teardown reverified all seven isolated TEST identities and
+restored the TEST environment empty: no public/ap_execution application relations
+or Alembic marker, permanent roles/settings retained. Owned temporary integration
+services and ephemeral data were stopped/removed. Neither independent acceptance
+nor mechanical closure connects to PostgreSQL primary or performs deployment,
+primary migration, runtime/worker activation, Gmail activation, machine IdP
+changes or IAM/secret provisioning. The old dirty detached checkout remains
+untouched.
+
+Non-blocking findings remain tracked, without reopening accepted M4 scope:
+
+- Existing dependency findings: four high and one critical npm audit findings;
+  unchanged dependencies/lockfiles, existing deprecation warnings and native
+  Linux renderer-limit qualification. No production-readiness claim follows.
+- Generic unhandled HTTP 500 responses may lack Cache-Control, Pragma and
+  nosniff because the outer unhandled-error response bypasses the inner privacy
+  wrapper. The independent dependency-failure probe exposed no private sentinel,
+  document, credential, candidate or financial content. Normal/handled responses
+  remain private. This is non-blocking privacy-header/documentation coverage debt
+  for follow-up; no executable fix is included in mechanical closure.
+- Retained external-provider qualification explicitly distinguishes raw checkout
+  hashes from newline-only, compiled-code-identical source differences. Supported
+  operating and future launch qualifications remain in force.
+
+Independent final verdicts: **M4 SLICE 6 INDEPENDENT ACCEPTANCE: PASS;
+M4 FINAL ACCEPTANCE: PASS; M4 SLICE 6: READY TO CLOSE; M4: READY TO CLOSE.**
+Mechanical repository closure packages the accepted tree and these final status
+updates with commit message `Complete M4 production intake and document intelligence`.
+
+Latest implementation checkpoint (2026-10-29): **M4 Slice 6 — IMPLEMENTED /
+INDEPENDENT ACCEPTANCE PENDING. M4 — INCOMPLETE.** M3 and M4 Slices 1–5
+remain CLOSED. This checkpoint supersedes earlier Slice 6 NOT STARTED wording;
+the accepted historical checkpoints below remain intact. No independent Slice 6
+or final M4 acceptance is claimed.
+
+Implementation started only in `D:/AI Employee/ap_employee_m4_slice6`, branch
+`m4-slice6-operational-integration`, clean at accepted Slice 5 closure commit
+`6dff59b7ba860d1ec73de826aa6ca487aa783c08` (also local origin/main). The original
+detached dirty checkout was neither accessed nor modified during this slice.
+No commit, push, merge, primary connection, deployment or primary provisioning/
+worker activation occurred. All database mutation was confined to the positively
+verified disposable TEST environment.
+
+The remaining gap was operational integration: accepted web intake had no upload
+surface or rediscoverable cross-channel receipt history; security, understanding,
+review and promoted authority were disconnected. The authenticated `/intake`
+surface now submits through the existing command, retains a same-request retry
+after uncertain acknowledgement, rediscovers persisted receipts after refresh,
+and connects attachment staging/security, durable understanding, bounded evidence,
+the accepted trusted-review workspace and authoritative promotion receipts.
+Reopened human review retains the existing authoritative Invoice link and clearly
+withholds draft changes from authority. There is no localStorage/mock business
+state, new editing model, automatic promotion or pipeline-control command.
+
+Two bounded human GETs under `/intake-workflow` compose existing persisted state.
+They require document.read + invoice.review, validated tenant context and current
+linked-Invoice/current-review entity and target scope. Inaccessible receipts are
+withheld; responses are bounded and private/no-store, including dependency/error
+responses. Summary output excludes storage keys, credentials, provider details,
+OCR/candidate payloads, financial amounts and mutation tokens. Attention filtering
+is server-derived; network failure is never represented as no work. Existing
+bounded candidate/evidence and review/promotion APIs retain their own authority.
+See `M4_OPERATIONAL_INTAKE.md` for the operating and recovery contract.
+
+No schema change was needed. Alembic remains exactly
+`0033_supported_email_machine_intake`, parent `0032_review_runtime_authority`.
+All 49 accepted migration/SQL and five 0033 raw SHA256 fingerprints, plus the six
+accepted migration-target/session/configuration guard sources, are unchanged.
+Worker purposes, SQL authority, RLS/FORCE RLS, financial version history, machine
+evidence, scanning/release, leases/fencing and human concurrency/idempotency
+contracts are preserved.
+
+Full validation exposed stale global-head tests and a malformed-host startup
+defect with the installed allowed SQLAlchemy 2.1.6 environment. Tests now require
+exact head 0033 while retaining ancestor/schema/authority assertions. The shared
+historical-data test restores its exact starting fixture revision instead of
+global head, preserving 0031/0032/0033 owner-profile isolation. The only runtime
+foundation change rejects whitespace/control characters in a worker URL hostname
+before engine/DNS setup; the existing bounded startup error and credential-safety
+tests are retained. No timeout was increased, valid worker authority changed,
+dependency added, accepted migration rewritten or frozen guard modified.
+
+Validation evidence (overlapping collections are not additive):
+
+- Complete backend collection: **2,833 passed / 10 failed / 0 errors / 0 skipped**
+  across 2,843 cases. Nine failures were stale 0032 expectations; one was the
+  reproducible malformed-host startup timeout. All ten were classified and fixed.
+- Final affected/corrective collection: **426 passed / 0 failed / 0 errors /
+  0 skipped**. It reruns every original failed case, all changed head contracts,
+  worker/maintenance processes, affected M1/M2 migrations, security/understanding
+  PostgreSQL suites and historical-data owner profiles. The entire 2,843-case
+  collection was not repeated after these corrections.
+- Final Slice 6 focused collection: **24 passed / 0 failed / 0 errors / 0 skipped**:
+  nine real PostgreSQL operational cases, three full channel seams with real
+  private HTTPS/SSE storage + ClamAV + local provider, nine malformed-host
+  no-engine guards and three unchanged credential-safe scanner startup cases.
+  Web/email/machine sources reach canonical identity, release, durable machine
+  evidence, human review, explicit promotion and authoritative versions; reopened
+  review preserves existing authority. Transports/issuer discovery in these seam
+  tests are controlled fixtures, not new live Gmail/Auth0 qualification.
+- The full run separately passed eight real security/storage cases, two real
+  Slice 5 channel/storage/scan cases, the 24-case M3 S3 selection, 51 provider/
+  contract cases and 72 real-layout cases. Earlier live Gmail/Auth0 qualification
+  remains accepted historical evidence; no live credentials or production routes
+  were changed or requalified by Slice 6.
+- **12 real POSIX spool adversarial cases**, **53 frontend library cases** and
+  **10 optimized-app Chrome browser cases** pass. Browser boundaries use scoped
+  synthetic APIs; PostgreSQL/provider seams establish backend correctness.
+  TypeScript, ESLint and optimized Next.js build pass.
+- Python AST, connection-prohibited application/worker imports, pip check,
+  source/migration fingerprints, single head/exact parent, credential/artifact
+  scans and diff/whitespace checks pass. Final integrity is retained outside Git.
+
+All seven TEST identities were live-verified before mutation and at completion:
+loopback:5433 / ap_employee_test / PostgreSQL 17.11 / UTF8 / exact expected roles.
+Final owner is ap_employee_migration; public/ap_execution application relations
+and the Alembic marker are absent. Permanent test LOGINs and all seven TEST_*
+settings, including TEST_ADMIN_DATABASE_URL, remain intact. Local integration
+service processes/data are disposed by the established isolated harness.
+
+Non-blocking qualifications remain explicit: existing npm audit findings (four
+high and one critical), dependency deprecation warnings, native Linux renderer
+resource-limit qualification, and the distinction between synthetic browser/
+transport tests and retained external-provider qualification. No dependency fix,
+production-readiness declaration, primary migration/activation or M5+ work is
+included. No outstanding implementation/test failure remains after corrective
+validation. The unstaged, uncommitted tree is preserved for separate independent
+Slice 6 and final M4 acceptance.
+
 Latest authoritative closure checkpoint (2026-10-29): **M3 CLOSED; M4 is the
 current milestone and remains INCOMPLETE. M4 Slices 1-5 are ACCEPTED / CLOSED.**
 

@@ -469,8 +469,9 @@ test("development browser login creates a session without authority headers or C
 });
 
 
-for (const resource of ["/email-intake-route", "/inbound-messages?limit=25", "/inbound-messages/synthetic-receipt"]) {
-  test(`email receipt API remains bound to selected organization: ${resource}`, async () => {
+for (const resource of ["/email-intake-route", "/inbound-messages?limit=25", "/inbound-messages/synthetic-receipt",
+  "/intake-workflow?limit=20&attention_only=true", "/intake-workflow/synthetic-receipt"]) {
+  test(`intake receipt API remains bound to selected organization: ${resource}`, async () => {
     const context = deriveOrganizationContext({user_id:"synthetic-reader",display_name:null,memberships:[{membership_id:"synthetic-membership",organization_id:"organization-from-me",organization_name:"Synthetic",status:"ACTIVE",permissions:["document.read"],legal_entities:[]}]});
     const api = createOrganizationApi(context);const calls=mockFetch(jsonResponse({}));
     await api.fetch(resource,{cache:"no-store"});

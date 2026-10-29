@@ -749,7 +749,29 @@ M4 — Production Intake & Document Intelligence
 
 Build reliable AP document intake and understanding across supported channels.
 
-Current checkpoint (2026-10-29): **M4 Slices 1-5 are ACCEPTED / CLOSED.**
+Current closure checkpoint (2026-10-29): **M4 Slices 1–6 ACCEPTED / CLOSED.
+M4 final independent acceptance: PASS. M4 — CLOSED.** Accepted source head is
+`0033_supported_email_machine_intake`, parent `0032_review_runtime_authority`;
+no Slice 6 schema migration was needed. The accepted operational intake flow and
+independent validation evidence are recorded in `CURRENT_STATE.md` and
+`M4_OPERATIONAL_INTAKE.md`. Repository closure does not authorize primary
+deployment or runtime activation. **M5 — Vendor Intelligence, Duplicate & Risk
+Controls** is the next engineering milestone and has NOT STARTED; it requires a
+separately bounded task.
+
+Historical implementation checkpoint (2026-10-29): **M4 Slice 6 — IMPLEMENTED /
+INDEPENDENT ACCEPTANCE PENDING. M4 — INCOMPLETE.** Slices 1–5 remain ACCEPTED / CLOSED.
+Slice 6 connects web upload, persisted cross-channel intake history and attention,
+security/understanding evidence, trusted review and explicit promotion visibility
+through bounded scope-checked reads and the existing authenticated frontend.
+No schema change was needed: source remains `0033_supported_email_machine_intake`,
+parent `0032_review_runtime_authority`; accepted migrations and target guards are
+unchanged. Full/corrective PostgreSQL, real local service/provider and frontend
+validation is recorded in `CURRENT_STATE.md` and `M4_OPERATIONAL_INTAKE.md`.
+Independent Slice 6/final M4 acceptance and primary deployment remain separate
+gates. No M5 work, commit, push or primary activation is included.
+
+Historical Slice 5 closure checkpoint (2026-10-29): **M4 Slices 1-5 are ACCEPTED / CLOSED.**
 Slice 5 final independent acceptance is PASS: B1 CLOSED, B2 STRUCTURALLY CLOSED,
 B3 CLOSED; Gmail and machine IdP prerequisites CLEARED; genuine Slice 5
 regressions/unclassified failures zero. The accepted source head is

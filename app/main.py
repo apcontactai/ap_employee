@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routers import auth, document_reviews, documents, employees, health, identity, intake, inbound_messages, invoices, vendors
 from app.api.routers.intake import IntakeBodyLimit
+from app.api.routers import intake_workflow
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -27,6 +28,7 @@ async def lifespan(application):
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.add_middleware(IntakeBodyLimit)
 app.add_middleware(document_reviews.ReviewResponsePrivacy)
+app.add_middleware(intake_workflow.IntakeWorkflowPrivacy)
 
 app.add_middleware(
     CORSMiddleware,
@@ -49,6 +51,7 @@ app.include_router(vendors.router, prefix="/api/v1")
 
 app.include_router(invoices.router, prefix="/api/v1")
 app.include_router(intake.router, prefix="/api/v1")
+app.include_router(intake_workflow.router, prefix="/api/v1")
 app.include_router(inbound_messages.router, prefix="/api/v1")
 app.include_router(documents.router, prefix="/api/v1")
 app.include_router(document_reviews.router, prefix="/api/v1")

@@ -971,6 +971,10 @@ def test_legal_entity_context_is_explicit_and_scoped(pg, work, source, scope):
 
 
 def test_historical_null_transaction_is_preserved_and_sealed(pg, work):
+    # Restore the exact fixture revision (0031/0032/0033), not global source head.
+    # This assertion function is reused by each accepted owner/head profile.
+    with pg.migration.connect() as c:
+        starting_revision = c.scalar(text("SELECT version_num FROM alembic_version"))
     command.downgrade(pg.config, PREVIOUS)
     invoice_id, version_id = uuid4(), uuid4()
     with pg.migration.begin() as c:
@@ -979,7 +983,7 @@ def test_historical_null_transaction_is_preserved_and_sealed(pg, work):
         c.execute(text("INSERT INTO invoice_versions(id,organization_id,invoice_id,version_number,origin,vendor_id,created_by_actor_type,created_by_user_id,total) VALUES (:id,:org,:invoice,1,'DIRECT_ENTRY',:vendor,'HUMAN',:usr,200.00)"),
             {"id": version_id, "org": work.a.organization_id, "invoice": invoice_id, "vendor": work.vendor_id, "usr": work.a.user_id})
         c.execute(text("UPDATE invoices SET current_version_id=:version WHERE id=:invoice"), {"version": version_id, "invoice": invoice_id})
-    command.upgrade(pg.config, "head")
+    command.upgrade(pg.config, starting_revision)
     with Session(pg.runtime) as db:
         establish_validated_tenant_context(db, work.a.organization_id)
         v = db.get(InvoiceVersion, version_id)

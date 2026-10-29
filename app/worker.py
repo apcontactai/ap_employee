@@ -101,6 +101,12 @@ class ControlledWorker:
     def __init__(self) -> None:
         self.settings = get_settings()
         raw, self.expected_identity, self.expected_organization = self.settings.require_worker_configuration()
+        # SQLAlchemy may accept whitespace in a parsed hostname. Reject it
+        # before driver/DNS setup, which need not honor connect_timeout and can
+        # otherwise turn malformed configuration into an unbounded startup.
+        host = make_url(raw).host
+        if host and any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in host):
+            raise WorkerStartupError("WORKER_CONFIGURATION")
         if self.settings.worker_poll_max_seconds < self.settings.worker_poll_base_seconds:
             raise WorkerStartupError("WORKER_CONFIGURATION")
         _load_runtime_dependencies()

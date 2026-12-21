@@ -1,228 +1,70 @@
 # AI Accounts Payable Employee
 
-## Vision
+AI Accounts Payable Employee helps finance teams move invoices from upload to human approval. AI reads the document; application rules check the extracted fields and flag potential duplicates; an authorized person decides whether the invoice can move forward. The system records what changed and who acted.
 
-AI Accounts Payable Employee is the first product in a broader effort to build AI employees that perform real business jobs, not chatbots or isolated AI demonstrations.
+## What the project does today
 
-Our long-term direction is an AI workforce for businesses: specialized AI employees that can carry out defined business functions within appropriate permissions, policies, and human oversight. Each employee should take responsibility for meaningful, reliable work while escalating decisions and exceptions that require people.
+- Upload invoice documents and associate them with an organization.
+- Extract invoice data with Gemini and record the provider, model, and processing result.
+- Validate extracted fields and business rules, and flag potential duplicate invoices for review.
+- Route invoices through review, approval, exception handling, and completion.
+- Record workflow events for audit and allow eligible failed processing to be restarted.
+- Provide a Next.js frontend for interacting with the application and a FastAPI backend for its API and workflow rules.
 
-The AP Employee is the first employee in this broader system. Future employees may serve other business functions such as Sales, HR, Finance, or other operational roles.
+**Completion is not payment.** A completed invoice has finished this application's review workflow. The app does not release funds, post accounting entries, or approve invoices on its own. Purchase-order and receipt matching and ERP integrations are outside the documented V1 scope.
 
-## First Product
+## How an invoice moves through the app
 
-The AI Accounts Payable Employee is intended to handle a meaningful portion of a company's accounts-payable workflow. It works with real business inputs and systems rather than focusing only on invoice OCR or a demo experience.
+1. **Upload.** The app receives the invoice document and creates a record.
+2. **Extract.** Gemini proposes invoice fields. The original document and the extraction result remain distinct.
+3. **Validate.** Application rules check the extracted data and look for duplicates. An invoice that needs correction or hits an operational error goes to review or an exception state.
+4. **Approve.** An authorized human reviews the invoice and approves it before completion.
+5. **Complete.** The app records the outcome and its audit history. It does not send payment instructions.
 
-Over time, the product is expected to support:
+## Repository layout
 
-* Invoice intake through email and upload
-* Invoice data extraction and understanding
-* Supplier and vendor validation
-* Duplicate invoice detection
-* Purchase-order and receipt matching
-* Business-policy and rule checks
-* Discrepancy detection
-* Exception handling and queueing
-* Approval routing
-* AP record creation and updates
-* Controlled business communication
-* Audit trails
-* Accounting and ERP integrations
-* Reconciliation and payment preparation
+| Path | Contents |
+| --- | --- |
+| [`app/`](app/) | FastAPI API, invoice services, and workflow rules |
+| [`frontend/`](frontend/) | Next.js and TypeScript web app |
+| [`alembic/`](alembic/) | PostgreSQL schema migrations |
+| [`tests/`](tests/) | Backend and workflow tests |
+| [`docs/`](docs/) | Database roles, operations, and implementation notes |
 
-These capabilities will be introduced incrementally. They are not all part of V1.
+## Local development
 
-## Safety and Control
+The backend requires Python 3.11+ and a PostgreSQL database with the application's schema and runtime role already provisioned. The commands below are for a **development database**, not a production deployment.
 
-The system uses deterministic validation and business rules where they are appropriate; it does not rely entirely on an LLM for financial workflows.
-
-AI-generated extraction is treated as untrusted input until it passes deterministic validation and the relevant business checks.
-
-In V1, consequential financial actions require human approval. The product does not autonomously release payments or make accounting postings.
-
-Permissions, auditability, reliability, and clear escalation paths are core product requirements. The goal is to increase the amount of AP work the AI employee can reliably own while keeping business controls explicit and reviewable.
-
-## Current V1 Scope
-
-The current V1 workflow is:
-
-```text
-RECEIVED
-    ↓
-PROCESSING
-    ├──→ NEEDS_REVIEW
-    ├──→ READY_FOR_APPROVAL
-    └──→ EXCEPTION
-              ↓
-        PROCESSING / NEEDS_REVIEW
-
-READY_FOR_APPROVAL
-    ↓
-APPROVED
-    ↓
-COMPLETED
+```bash
+git clone https://github.com/apcontactai/ap_employee.git
+cd ap_employee
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
 ```
 
-Legacy compatibility is intentionally preserved:
+In Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1` instead of `source`.
 
-```text
-PROCESSING
-    ↓
-VALIDATION_REQUIRED
-    ↓
-VALIDATED
-    ↓
-READY_FOR_APPROVAL
+Set `DATABASE_URL` to your restricted development PostgreSQL connection string, then start the backend:
+
+```bash
+python -m uvicorn app.main:app --reload
 ```
 
-The V1 statuses mean:
+The API exposes [health status](http://localhost:8000/health) and [interactive documentation](http://localhost:8000/docs). Review [BACKEND.md](BACKEND.md) and [Database roles](docs/DATABASE_ROLES.md) before creating a database, running migrations, configuring authentication or enabling real extraction. Do not use migration credentials as the application's runtime credentials.
 
-* `RECEIVED` — the invoice exists in the system.
-* `PROCESSING` — the AI employee is working on the invoice.
-* `NEEDS_REVIEW` — the invoice is understood, but a business or data issue requires human attention.
-* `READY_FOR_APPROVAL` — automated checks have passed and explicit human approval is required.
-* `APPROVED` — an authorized human has approved the invoice.
-* `COMPLETED` — V1 AP processing is complete.
-* `EXCEPTION` — an operational or processing problem prevents safe continuation.
-* `VALIDATION_REQUIRED` / `VALIDATED` — legacy workflow states retained for compatibility.
+In a second terminal, from the repository root:
 
-`COMPLETED` does **not** mean that payment was made or that an accounting entry was posted.
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-The current backend supports controlled workflow transitions, deterministic validation, duplicate detection, human approval, completion, exception handling, restart handling, and audit events.
+Open [http://localhost:3000](http://localhost:3000). Starting the web server alone does not provision a user, configure sign-in, or make a workspace available. See [BACKEND.md](BACKEND.md) for those prerequisites and the isolated test-suite setup.
 
-## Current Implementation
+## Data and feedback
 
-The current repository contains the backend foundation and the first controlled V1 invoice workflow.
+Use fictional invoices for demos and tests. Keep API keys, database credentials, and real invoice documents out of Git and public issue reports.
 
-Current capabilities include:
-
-* FastAPI backend with PostgreSQL, SQLAlchemy, and Alembic
-* Organization and user tenant foundation
-* Vendor and invoice APIs
-* Invoice document upload
-* Local filesystem document-storage abstraction
-* Gemini-backed invoice extraction behind an application service boundary
-* Persisted extraction records with provider/model provenance and processing status
-* Deterministic extraction validation
-* Deterministic invoice/business validation
-* Duplicate invoice detection
-* Persisted validation results
-* Controlled invoice workflow/state transitions
-* Human approval and completion workflow actions
-* Exception and restart workflow actions
-* Workflow audit events
-* Extraction failure handling
-* Tenant-isolation protections
-* Automated backend tests covering the implemented workflow and extraction behavior
-* Next.js/TypeScript frontend foundation
-
-The extraction service intentionally does **not** automatically copy Gemini-extracted values into trusted invoice accounting fields. AI output remains untrusted until the appropriate validation and workflow controls are applied.
-
-The current system does not:
-
-* Make approval decisions autonomously
-* Create vendors automatically
-* Post accounting entries
-* Execute payments
-* Send financial instructions
-* Perform PO matching
-* Perform receipt/GRN matching
-
-## V1 Out of Scope
-
-The following are intentionally deferred:
-
-* Email intake
-* PO matching
-* Receipt/GRN matching
-* Accounting posting
-* Tally integration
-* Zoho Books integration
-* Payment execution
-* Vendor creation/onboarding automation
-* Vendor email automation
-* Multi-agent swarm architecture
-* Large generalized AI-agent framework
-* Full enterprise integration layer
-* Advanced reconciliation
-* Recurring-invoice automation
-* Month-end AP assistance
-* Production authentication
-* Production deployment and infrastructure
-* Production object storage
-
-These capabilities may be introduced in later versions after the V1 workflow proves useful.
-
-## Product Direction
-
-The product is intended to be positioned as an **AI employee that performs AP work**, rather than as an invoice OCR tool.
-
-The differentiation should come from reliable workflow execution, exception handling, human coordination, auditability, controlled autonomy, and eventually integrations that allow the employee to operate across the company's AP process.
-
-The product is being built for real business use and eventual paid pilots. V1 should be useful enough for a business to evaluate in a real AP workflow, while claims about autonomy remain limited to capabilities that actually exist.
-
-## Frontend Product
-
-The frontend is being built separately from the backend using:
-
-* Next.js
-* TypeScript
-* Tailwind CSS
-
-The frontend will communicate with FastAPI through explicit APIs.
-
-The intended product experience includes:
-
-1. Dashboard / work queue
-2. Invoice list
-3. Invoice detail
-
-   * Invoice document/PDF
-   * Extracted data
-   * Validation findings
-   * Workflow state
-   * Available actions
-4. Human review
-5. Approval
-6. Completed invoices
-7. Audit
-8. Settings in a later increment
-
-The frontend is intended to feel like a real business application rather than developer tooling or Swagger UI.
-
-## Architecture
-
-The project uses a modular-monolith approach.
-
-The LLM is only one component of the system. Core business behavior belongs in the backend and is supported by:
-
-* PostgreSQL state
-* Deterministic validation
-* Business rules
-* Workflow transitions
-* Permissions
-* Human approval
-* Audit logging
-* Document storage
-* External integrations through explicit boundaries
-
-Do not introduce microservices, Redis, Kafka, Celery, Kubernetes, or similar infrastructure without a concrete requirement.
-
-## Development
-
-The backend requires PostgreSQL.
-
-Development document storage uses the local filesystem abstraction.
-
-The real Gemini extraction provider requires the appropriate environment configuration. Automated tests use injected/fake extraction services where appropriate and do not require production AI credentials.
-
-Secrets such as API keys and passwords must never be committed to Git, documentation, source code, or logs.
-
-## Repository State
-
-The repository is the source of truth for the current implementation.
-
-Changes should be made incrementally and should preserve existing files, data, configuration, dependencies, schemas, APIs, and working behavior unless a change is explicitly required.
-
-Database changes must use migrations and preserve existing records wherever practical.
-
-The project is currently transitioning from backend foundation work into the frontend implementation phase. The next major product step is the branding/product-identity discussion followed by the frontend design system and AP work queue.
+For a bug report, include the expected behavior, actual behavior, and steps to reproduce it with a fictional invoice. The [Architecture notes](ARCHITECTURE.md) explain where workflow rules and approval decisions belong.
